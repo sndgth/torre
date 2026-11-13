@@ -1,0 +1,148 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// bytes formats a size as "1.4 GB".
+func bytes(n int64) string {
+	if n <= 0 {
+		return "—"
+	}
+	const unit = 1000
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+// age formats how long ago t was.
+func age(t time.Time) string {
+	if t.IsZero() {
+		return "never"
+	}
+	d := time.Since(t)
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	case d < 7*24*time.Hour:
+		return fmt.Sprintf("%dd ago", int(d.Hours()/24))
+	case d < 30*24*time.Hour:
+		return fmt.Sprintf("%dw ago", int(d.Hours()/24/7))
+	case d < 365*24*time.Hour:
+		return fmt.Sprintf("%dmo ago", int(d.Hours()/24/30))
+	default:
+		return t.Format("2 Jan 2006")
+	}
+}
+
+// clock formats a position as h:mm:ss or m:ss.
+func clock(seconds float64) string {
+	if seconds < 0 || seconds > 1e9 {
+		return "0:00"
+	}
+	total := int(seconds + 0.5)
+	h, m, s := total/3600, (total%3600)/60, total%60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
+	}
+	return fmt.Sprintf("%d:%02d", m, s)
+}
+
+// duration formats a duration with its largest two units.
+func duration(d time.Duration) string {
+	if d <= 0 {
+		return "—"
+	}
+	if d < time.Minute {
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%dm %ds", int(d.Minutes()), int(d.Seconds())%60)
+	}
+	if d < 24*time.Hour {
+		return fmt.Sprintf("%dh %dm", int(d.Hours()), int(d.Minutes())%60)
+	}
+	return fmt.Sprintf("%dd %dh", int(d.Hours()/24), int(d.Hours())%24)
+}
+
+// count formats a number with thin separators.
+func count(n int) string {
+	s := fmt.Sprint(n)
+	if len(s) <= 3 {
+		return s
+	}
+	var b strings.Builder
+	for i, r := range s {
+		if i > 0 && (len(s)-i)%3 == 0 {
+			b.WriteRune(' ')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// percent formats a fraction as "42%".
+func percent(v float64) string {
+	if v <= 0 {
+		return "0%"
+	}
+	if v >= 1 {
+		return "100%"
+	}
+	return fmt.Sprintf("%.0f%%", v*100)
+}
+
+// truncate shortens text to n runes with an ellipsis.
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:max(1, n-1)]) + "…"
+}
+
+// cleanTitle removes the release tags from what a row shows, keeping the
+// full name for the detail panel.
+func cleanTitle(name string) string {
+	return strings.TrimSpace(name)
+}
+
+// pill is a small rounded label.
+func pill(c *ui.Context, text string, fg, bg ui.Color) ui.Element {
+	return ui.Row(c).Padding(3, 8).Radius(999).Background(bg).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, text).FontSize(10.5).Bold().TextColor(fg).SingleLine()
+	})
+}
+
+// dot is a small colored circle.
+func dot(c *ui.Context, col ui.Color, size float32) ui.Element {
+	return ui.Box(c).Size(size, size).Radius(size / 2).Background(col).Shrink(0)
+}
+
+// healthColor is the color of a seeder count.
+func healthColor(p palette, seeders int) ui.Color {
+	switch {
+	case seeders >= 20:
+		return p.success
+	case seeders >= 5:
+		return p.warning
+	case seeders > 0:
+		return p.muted
+	default:
+		return p.danger
+	}
+}

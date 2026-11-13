@@ -1,0 +1,10 @@
+{
+  "name": "Torre",
+  "identifier": "dev.torre.app",
+  "version": "0.1.0",
+  "out": "build",
+  "icon": "resources/icon.png",
+  "linux": {
+    "formats": ["deb", "rpm", "pkgbuild"]
+  }
+}

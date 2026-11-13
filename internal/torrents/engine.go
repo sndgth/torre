@@ -1,0 +1,631 @@
+// Package torrents runs the BitTorrent client and gives the app torrents
+// to play and download.
+package torrents
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/anacrolix/torrent"
+	"github.com/anacrolix/torrent/metainfo"
+	"github.com/anacrolix/torrent/storage"
+
+	"github.com/torre/app/internal/media"
+)
+
+// Config configures the client.
+type Config struct {
+	// DownloadDir is where the media of every session is written. Streaming
+	// and downloading share it: what streams is a file growing in it.
+	DownloadDir string
+	// ListenPort is the BitTorrent port, 0 for a random one.
+	ListenPort int
+	// MaxConnections is the most peers per torrent.
+	MaxConnections int
+	// Seed keeps completed downloads available to peers.
+	Seed bool
+	// MetadataTimeout is how long to wait for a torrent's info.
+	MetadataTimeout time.Duration
+	// Logger receives client logs; nil silences them.
+	Logger *slog.Logger
+}
+
+// Engine is the BitTorrent client and its sessions.
+type Engine struct {
+	cfg    Config
+	client *torrent.Client
+	mu     sync.Mutex
+	sess   map[string]*Session
+	closed bool
+}
+
+// Session is one torrent the app uses.
+type Session struct {
+	engine   *Engine
+	t        *torrent.Torrent
+	store    storage.ClientImplCloser
+	InfoHash string
+	Name     string
+	Dir      string
+	Mode     string // "stream" or "download"
+	AddedAt  time.Time
+
+	mu        sync.Mutex
+	file      int
+	err       string
+	lastBytes int64
+	lastUp    int64
+	lastTime  time.Time
+	downRate  float64
+	upRate    float64
+	notify    string // a short message for the UI, such as "metadata"
+}
+
+// File is a file in a session.
+type File struct {
+	Index     int
+	Path      string
+	Size      int64
+	Completed int64
+	Selected  bool
+	Video     bool
+}
+
+// Status is a snapshot of a session for the interface.
+type Status struct {
+	InfoHash        string
+	Name            string
+	Dir             string
+	Mode            string
+	Files           []File
+	File            int
+	Length          int64
+	Completed       int64
+	Progress        float64
+	DownloadRate    float64
+	UploadRate      float64
+	Seeders         int // connected seeders
+	Peers           int // connected peers
+	KnownPeers      int
+	TotalPeers      int
+	Connected       int
+	Pieces          int
+	PiecesComplete  int
+	ETA             time.Duration
+	Error           string
+	Done            bool
+	Paused          bool
+	Seeding         bool
+	TorrentName     string
+	SelectedPath    string
+	MetadataPending bool
+}
+
+// Peer is one connected peer.
+type Peer struct {
+	Address      string
+	Client       string
+	DownloadRate float64
+	UploadRate   float64
+	Progress     float64
+	Pieces       int
+	Encrypted    bool
+	Source       string
+}
+
+// New starts the client.
+func New(ctx context.Context, cfg Config) (*Engine, error) {
+	if cfg.DownloadDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
+		}
+		cfg.DownloadDir = filepath.Join(home, "Downloads", "Torre")
+	}
+	if err := os.MkdirAll(cfg.DownloadDir, 0o755); err != nil {
+		return nil, err
+	}
+	if cfg.MaxConnections <= 0 {
+		cfg.MaxConnections = 60
+	}
+	if cfg.MetadataTimeout <= 0 {
+		cfg.MetadataTimeout = 2 * time.Minute
+	}
+	cc := torrent.NewDefaultClientConfig()
+	cc.DataDir = cfg.DownloadDir
+	cc.ListenPort = cfg.ListenPort
+	cc.EstablishedConnsPerTorrent = cfg.MaxConnections
+	cc.HalfOpenConnsPerTorrent = max(4, cfg.MaxConnections/4)
+	cc.Seed = cfg.Seed
+	cc.NoDefaultPortForwarding = true
+	cc.HTTPUserAgent = "Torre/0.1"
+	cc.DisableWebtorrent = true
+	if cfg.Logger != nil {
+		cc.Slogger = cfg.Logger
+	} else {
+		cc.Slogger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	cl, err := torrent.NewClient(cc)
+	if err != nil {
+		return nil, err
+	}
+	return &Engine{cfg: cfg, client: cl, sess: map[string]*Session{}}, nil
+}
+
+// Close stops every torrent and the client.
+func (e *Engine) Close() {
+	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		return
+	}
+	e.closed = true
+	sessions := make([]*Session, 0, len(e.sess))
+	for _, s := range e.sess {
+		sessions = append(sessions, s)
+	}
+	e.sess = map[string]*Session{}
+	e.mu.Unlock()
+	for _, s := range sessions {
+		s.t.Drop()
+		if s.store != nil {
+			s.store.Close()
+		}
+	}
+	e.client.Close()
+}
+
+// Config returns the engine's configuration.
+func (e *Engine) Config() Config { return e.cfg }
+
+// SetSeed turns seeding on or off for the client's torrents.
+func (e *Engine) SetSeed(on bool) {
+	e.cfg.Seed = on
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, s := range e.sess {
+		if on {
+			s.t.AllowDataUpload()
+		} else {
+			s.t.DisallowDataUpload()
+		}
+	}
+}
+
+// DirFor returns the directory a torrent's files are written to.
+func (e *Engine) DirFor(name, infoHash string) string {
+	return filepath.Join(e.cfg.DownloadDir, safeFolder(name, infoHash))
+}
+
+// Get returns a session by info hash, if it is running.
+func (e *Engine) Get(infoHash string) *Session {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.sess[infoHash]
+}
+
+// Sessions returns the running sessions.
+func (e *Engine) Sessions() []*Session {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make([]*Session, 0, len(e.sess))
+	for _, s := range e.sess {
+		out = append(out, s)
+	}
+	return out
+}
+
+// Add opens a torrent. infoHash may be empty, in which case it is read
+// from the magnet. mode is "stream" or "download".
+func (e *Engine) Add(ctx context.Context, magnet, infoHash, name, mode string) (*Session, error) {
+	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		return nil, errors.New("torrent client is closed")
+	}
+	if infoHash != "" {
+		if s := e.sess[infoHash]; s != nil {
+			s.mu.Lock()
+			if mode == "download" {
+				s.Mode = "download"
+			}
+			s.mu.Unlock()
+			e.mu.Unlock()
+			return s, nil
+		}
+	}
+	e.mu.Unlock()
+
+	if magnet == "" {
+		return nil, errors.New("no magnet link")
+	}
+	spec, err := torrent.TorrentSpecFromMagnetUri(magnet)
+	if err != nil {
+		return nil, fmt.Errorf("magnet: %w", err)
+	}
+	hash := spec.InfoHash.HexString()
+	if infoHash == "" {
+		infoHash = hash
+	}
+	if name == "" {
+		name = spec.DisplayName
+	}
+	dir := e.DirFor(name, infoHash)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	st := storage.NewFileOpts(storage.NewFileClientOpts{
+		ClientBaseDir: dir,
+		TorrentDirMaker: func(baseDir string, info *metainfo.Info, ih metainfo.Hash) string {
+			return baseDir
+		},
+	})
+	spec.Storage = st
+	t, isNew, err := e.client.AddTorrentSpec(spec)
+	if err != nil {
+		st.Close()
+		return nil, err
+	}
+	_ = isNew
+	s := &Session{
+		engine:   e,
+		t:        t,
+		store:    st,
+		InfoHash: infoHash,
+		Name:     name,
+		Dir:      dir,
+		Mode:     mode,
+		AddedAt:  time.Now(),
+		file:     -1,
+	}
+	if mode == "download" {
+		t.AllowDataUpload()
+	} else {
+		t.DisallowDataUpload()
+	}
+	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		t.Drop()
+		st.Close()
+		return nil, errors.New("torrent client is closed")
+	}
+	// Another goroutine may have added the same torrent meanwhile.
+	if other := e.sess[infoHash]; other != nil {
+		e.mu.Unlock()
+		if isNew {
+			t.Drop()
+			st.Close()
+		}
+		return other, nil
+	}
+	e.sess[infoHash] = s
+	e.mu.Unlock()
+	return s, nil
+}
+
+// WaitInfo waits until the torrent has its metadata, or the context ends,
+// or the metadata timeout passes.
+func (s *Session) WaitInfo(ctx context.Context) error {
+	if s.t.Info() != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.engine.cfg.MetadataTimeout)
+	defer cancel()
+	select {
+	case <-s.t.GotInfo():
+		return nil
+	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return errors.New("timed out waiting for torrent metadata: no peers answered")
+		}
+		return ctx.Err()
+	}
+}
+
+// Files returns the torrent's files.
+func (s *Session) Files() []File {
+	files := s.t.Files()
+	out := make([]File, 0, len(files))
+	for i, f := range files {
+		prio := f.Priority()
+		done := f.BytesCompleted()
+		out = append(out, File{
+			Index:     i,
+			Path:      f.Path(),
+			Size:      f.Length(),
+			Completed: done,
+			Selected:  prio != torrent.PiecePriorityNone,
+			Video:     media.IsVideo(f.Path()),
+		})
+	}
+	return out
+}
+
+// ChooseFile sets the file played and gives it priority.
+func (s *Session) ChooseFile(index int) error {
+	files := s.t.Files()
+	if index < 0 || index >= len(files) {
+		return fmt.Errorf("file %d is not in the torrent", index)
+	}
+	for i, f := range files {
+		if i == index {
+			f.Download()
+		} else if s.Mode == "stream" {
+			f.SetPriority(torrent.PiecePriorityNone)
+		}
+	}
+	s.mu.Lock()
+	s.file = index
+	s.mu.Unlock()
+	return nil
+}
+
+// BestFile picks the file to play, from the file the user played last or
+// the best video.
+func (s *Session) BestFile(preferred int) int {
+	files := s.t.Files()
+	if preferred >= 0 && preferred < len(files) && media.IsVideo(files[preferred].Path()) {
+		return preferred
+	}
+	names := make([]string, len(files))
+	sizes := make([]int64, len(files))
+	for i, f := range files {
+		names[i], sizes[i] = f.Path(), f.Length()
+	}
+	return media.BestVideo(names, sizes)
+}
+
+// DownloadAll marks every file for download.
+func (s *Session) DownloadAll() {
+	s.mu.Lock()
+	s.Mode = "download"
+	s.mu.Unlock()
+	s.t.DownloadAll()
+	s.t.AllowDataUpload()
+}
+
+// FilePath returns the path on disk of a file.
+func (s *Session) FilePath(index int) string {
+	files := s.t.Files()
+	if index < 0 || index >= len(files) {
+		return ""
+	}
+	return filepath.Join(s.Dir, filepath.FromSlash(files[index].Path()))
+}
+
+// Length returns the length of a file.
+func (s *Session) Length(index int) int64 {
+	files := s.t.Files()
+	if index < 0 || index >= len(files) {
+		return 0
+	}
+	return files[index].Length()
+}
+
+// Reader returns a reader of a file for an HTTP range request. The caller
+// closes it.
+func (s *Session) Reader(ctx context.Context, index int) (io.ReadSeekCloser, int64, error) {
+	files := s.t.Files()
+	if index < 0 || index >= len(files) {
+		return nil, 0, fmt.Errorf("file %d is not in the torrent", index)
+	}
+	f := files[index]
+	f.Download()
+	r := f.NewReader()
+	r.SetContext(ctx)
+	// A few seconds of video ahead of the play position, so seeking feels
+	// immediate without downloading the whole file at once.
+	r.SetReadahead(24 << 20)
+	return r, f.Length(), nil
+}
+
+// Status snapshots the session.
+func (s *Session) Status() Status {
+	s.mu.Lock()
+	sample := time.Now()
+	st := s.t.Stats()
+	read := st.BytesReadUsefulData.Int64()
+	written := st.BytesWrittenData.Int64()
+	if !s.lastTime.IsZero() {
+		dt := sample.Sub(s.lastTime).Seconds()
+		if dt >= 0.4 {
+			s.downRate = float64(read-s.lastBytes) / dt
+			s.upRate = float64(written-s.lastUp) / dt
+			s.lastBytes, s.lastUp, s.lastTime = read, written, sample
+		}
+	} else {
+		s.lastBytes, s.lastUp, s.lastTime = read, written, sample
+	}
+	file := s.file
+	mode := s.Mode
+	errText := s.err
+	downRate, upRate := s.downRate, s.upRate
+	s.mu.Unlock()
+
+	length := s.t.Length()
+	completed := s.t.BytesCompleted()
+	info := s.t.Info()
+	stat := Status{
+		InfoHash:        s.InfoHash,
+		Name:            s.Name,
+		Dir:             s.Dir,
+		Mode:            mode,
+		File:            file,
+		Length:          length,
+		Completed:       completed,
+		DownloadRate:    downRate,
+		UploadRate:      upRate,
+		Seeders:         st.ConnectedSeeders,
+		Peers:           st.ActivePeers,
+		KnownPeers:      st.TotalPeers,
+		TotalPeers:      st.TotalPeers,
+		Connected:       st.ActivePeers,
+		Error:           errText,
+		Done:            length > 0 && completed >= length,
+		MetadataPending: info == nil,
+	}
+	if length > 0 {
+		stat.Progress = float64(completed) / float64(length)
+	}
+	if downRate > 0 && length > completed {
+		stat.ETA = time.Duration(float64(length-completed)/downRate) * time.Second
+	}
+	stat.Pieces = s.t.NumPieces()
+	stat.PiecesComplete = st.PiecesComplete
+	stat.Seeding = s.t.Seeding()
+	if files := s.Files(); len(files) > 0 {
+		stat.Files = files
+		if file >= 0 && file < len(files) {
+			stat.SelectedPath = files[file].Path
+		}
+		stat.TorrentName = s.t.Name()
+	}
+	return stat
+}
+
+// Peers lists the connected peers.
+func (s *Session) Peers() []Peer {
+	conns := s.t.PeerConns()
+	out := make([]Peer, 0, len(conns))
+	for _, pc := range conns {
+		ps := pc.Stats()
+		p := Peer{
+			Address:      pc.RemoteAddr.String(),
+			DownloadRate: ps.DownloadRate,
+			UploadRate:   ps.LastWriteUploadRate,
+			Pieces:       ps.RemotePieceCount,
+			Source:       string(pc.Discovery),
+			Encrypted:    pc.PeerPrefersEncryption,
+		}
+		if v := pc.PeerClientName.Load(); v != nil {
+			p.Client, _ = v.(string)
+		}
+		if n := s.t.NumPieces(); n > 0 {
+			p.Progress = float64(ps.RemotePieceCount) / float64(n)
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// SetError records an error to show in the interface.
+func (s *Session) SetError(err error) {
+	s.mu.Lock()
+	if err == nil {
+		s.err = ""
+	} else {
+		s.err = err.Error()
+	}
+	s.mu.Unlock()
+}
+
+// Pause stops data transfer without removing the torrent.
+func (s *Session) Pause() {
+	s.t.DisallowDataDownload()
+	s.mu.Lock()
+	s.Mode = "paused"
+	s.mu.Unlock()
+}
+
+// Resume starts data transfer again.
+func (s *Session) Resume() {
+	s.t.AllowDataDownload()
+	s.mu.Lock()
+	s.Mode = "download"
+	s.mu.Unlock()
+}
+
+// Err is the session's error, if any.
+func (s *Session) Err() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.err
+}
+
+// Remove stops the torrent and closes its storage.
+func (e *Engine) Remove(infoHash string, deleteData bool) error {
+	e.mu.Lock()
+	s := e.sess[infoHash]
+	if s != nil {
+		delete(e.sess, infoHash)
+	}
+	e.mu.Unlock()
+	if s == nil {
+		return nil
+	}
+	dir := s.Dir
+	s.t.Drop()
+	if s.store != nil {
+		s.store.Close()
+	}
+	if deleteData {
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// safeFolder makes a folder name from a torrent's name.
+func safeFolder(name, infoHash string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = infoHash
+	}
+	var b strings.Builder
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == ' ', r == '.', r == '-', r == '_', r == '(', r == ')', r == '[', r == ']', r == '&':
+			if b.Len() > 0 && !strings.HasSuffix(b.String(), " ") {
+				b.WriteRune(r)
+			}
+		}
+		if b.Len() >= 90 {
+			break
+		}
+	}
+	out := strings.Trim(b.String(), " .-_")
+	if out == "" {
+		out = infoHash
+	}
+	// Add a short hash so two releases of the same name never collide.
+	short := infoHash
+	if len(short) > 8 {
+		short = short[:8]
+	}
+	if short != "" {
+		out += " [" + short + "]"
+	}
+	return out
+}
+
+// LocalPort is the BitTorrent port the client listens on.
+func (e *Engine) LocalPort() int {
+	if e.client == nil {
+		return 0
+	}
+	return e.client.LocalPort()
+}
+
+// SetDownloadDir changes where new sessions write their files.
+func (e *Engine) SetDownloadDir(dir string) error {
+	if dir == "" {
+		return errors.New("the download folder cannot be empty")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	e.cfg.DownloadDir = dir
+	return nil
+}
