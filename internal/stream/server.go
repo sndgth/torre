@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -121,6 +122,10 @@ func (s *Server) PlaybackURL(ctx context.Context, s2 *torrents.Session, index in
 	chosen := mode
 	if chosen == "" || chosen == Auto {
 		switch {
+		case runtime.GOOS == "linux":
+			// GStreamer plays Matroska, HEVC, AVI and WebM directly with its
+			// base and libav plugins. Direct also avoids an FFmpeg pass.
+			chosen = Direct
 		case isDirectContainer(file.Path) && !needsConversion(codec):
 			chosen = Direct
 		case needsConversion(codec):

@@ -234,10 +234,16 @@ func (e *Engine) Add(ctx context.Context, magnet, infoHash, name, mode string) (
 	if infoHash != "" {
 		if s := e.sess[infoHash]; s != nil {
 			s.mu.Lock()
+			paused := s.Mode == "paused"
 			if mode == "download" {
 				s.Mode = "download"
 			}
 			s.mu.Unlock()
+			if mode == "download" {
+				s.t.AllowDataDownload()
+			} else if paused {
+				s.Resume()
+			}
 			e.mu.Unlock()
 			return s, nil
 		}
@@ -333,6 +339,9 @@ func (s *Session) WaitInfo(ctx context.Context) error {
 
 // Files returns the torrent's files.
 func (s *Session) Files() []File {
+	if s.t.Info() == nil {
+		return nil
+	}
 	files := s.t.Files()
 	out := make([]File, 0, len(files))
 	for i, f := range files {
@@ -352,6 +361,9 @@ func (s *Session) Files() []File {
 
 // ChooseFile sets the file played and gives it priority.
 func (s *Session) ChooseFile(index int) error {
+	if s.t.Info() == nil {
+		return errors.New("torrent metadata is not available yet")
+	}
 	files := s.t.Files()
 	if index < 0 || index >= len(files) {
 		return fmt.Errorf("file %d is not in the torrent", index)
@@ -372,6 +384,9 @@ func (s *Session) ChooseFile(index int) error {
 // BestFile picks the file to play, from the file the user played last or
 // the best video.
 func (s *Session) BestFile(preferred int) int {
+	if s.t.Info() == nil {
+		return -1
+	}
 	files := s.t.Files()
 	if preferred >= 0 && preferred < len(files) && media.IsVideo(files[preferred].Path()) {
 		return preferred
@@ -389,12 +404,17 @@ func (s *Session) DownloadAll() {
 	s.mu.Lock()
 	s.Mode = "download"
 	s.mu.Unlock()
-	s.t.DownloadAll()
 	s.t.AllowDataUpload()
+	if s.t.Info() != nil {
+		s.t.DownloadAll()
+	}
 }
 
 // FilePath returns the path on disk of a file.
 func (s *Session) FilePath(index int) string {
+	if s.t.Info() == nil {
+		return ""
+	}
 	files := s.t.Files()
 	if index < 0 || index >= len(files) {
 		return ""
@@ -404,6 +424,9 @@ func (s *Session) FilePath(index int) string {
 
 // Length returns the length of a file.
 func (s *Session) Length(index int) int64 {
+	if s.t.Info() == nil {
+		return 0
+	}
 	files := s.t.Files()
 	if index < 0 || index >= len(files) {
 		return 0
@@ -414,6 +437,9 @@ func (s *Session) Length(index int) int64 {
 // Reader returns a reader of a file for an HTTP range request. The caller
 // closes it.
 func (s *Session) Reader(ctx context.Context, index int) (io.ReadSeekCloser, int64, error) {
+	if s.t.Info() == nil {
+		return nil, 0, errors.New("torrent metadata is not available yet")
+	}
 	files := s.t.Files()
 	if index < 0 || index >= len(files) {
 		return nil, 0, fmt.Errorf("file %d is not in the torrent", index)
@@ -479,21 +505,26 @@ func (s *Session) Status() Status {
 	if downRate > 0 && length > completed {
 		stat.ETA = time.Duration(float64(length-completed)/downRate) * time.Second
 	}
-	stat.Pieces = s.t.NumPieces()
-	stat.PiecesComplete = st.PiecesComplete
-	stat.Seeding = s.t.Seeding()
-	if files := s.Files(); len(files) > 0 {
-		stat.Files = files
-		if file >= 0 && file < len(files) {
-			stat.SelectedPath = files[file].Path
+	if info != nil {
+		stat.Pieces = s.t.NumPieces()
+		stat.PiecesComplete = st.PiecesComplete
+		stat.Seeding = s.t.Seeding()
+		if files := s.Files(); len(files) > 0 {
+			stat.Files = files
+			if file >= 0 && file < len(files) {
+				stat.SelectedPath = files[file].Path
+			}
+			stat.TorrentName = s.t.Name()
 		}
-		stat.TorrentName = s.t.Name()
 	}
 	return stat
 }
 
 // Peers lists the connected peers.
 func (s *Session) Peers() []Peer {
+	if s.t.Info() == nil {
+		return nil
+	}
 	conns := s.t.PeerConns()
 	out := make([]Peer, 0, len(conns))
 	for _, pc := range conns {

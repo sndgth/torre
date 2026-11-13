@@ -34,7 +34,8 @@ system's video player. No browser, no account, no telemetry.
   live peer table.
 - **Feels like a desktop app.** A dark, rounded native interface with a
   sidebar, an always-visible release panel, keyboard shortcuts, full-screen
-  video, a watchlist, continue watching and configurable folders.
+  video, a watchlist, continue watching and configurable folders. Settings can
+  keep it dark or follow the system appearance.
 
 ## Install on Linux
 
@@ -87,7 +88,7 @@ sudo apt install libgtk-3-0 gstreamer1.0-plugins-base \
 
 | Mode | What it does |
 | --- | --- |
-| **Auto** | Direct for MP4/MOV H.264; remux for other containers; convert HEVC/AV1 to H.264. |
+| **Auto** | Linux plays the original file with GStreamer. Elsewhere: direct for MP4/MOV H.264, remux for other containers, convert HEVC/AV1 to H.264. |
 | **Direct** | Serve the original file. Best for VLC and players that support the container and codec. |
 | **Remux** | Copy the video into HLS, re-encode only the audio. Fast and lossless for the picture. |
 | **Transcode** | Encode H.264/AAC for any system player. Slower and CPU-heavy. |

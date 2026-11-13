@@ -5,6 +5,28 @@
   "out": "build",
   "icon": "resources/icon.png",
   "linux": {
-    "formats": ["deb", "rpm", "pkgbuild"]
+    "webview": false,
+    "formats": [
+      "deb",
+      "rpm",
+      "pkgbuild"
+    ],
+    "depends": {
+      "deb": [
+        "gstreamer1.0-plugins-base",
+        "gstreamer1.0-plugins-good",
+        "gstreamer1.0-libav"
+      ],
+      "rpm": [
+        "gstreamer1-plugins-base",
+        "gstreamer1-plugins-good",
+        "gstreamer1-libav"
+      ],
+      "arch": [
+        "gst-plugins-base",
+        "gst-plugins-good",
+        "gst-libav"
+      ]
+    }
   }
 }

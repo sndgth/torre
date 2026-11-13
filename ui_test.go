@@ -197,3 +197,17 @@ func TestRenderPlayer(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestClickSelectsRow(t *testing.T) {
+	a, _ := testApp(t)
+	a.selectedIndex = -1
+	a.selectedHash = ""
+	tt := ui.NewTester(a.view, 1380, 880)
+	tt.SetDark(true)
+	if err := tt.Click("Shetland"); err != nil {
+		t.Fatal(err)
+	}
+	if a.selectedIndex < 0 || a.torrents[a.selectedIndex].Title != "Shetland" {
+		t.Fatalf("selected %d: %+v", a.selectedIndex, a.torrents)
+	}
+}

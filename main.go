@@ -255,7 +255,7 @@ func (a *app) loadSettings() {
 	if defDownloads == "" {
 		defDownloads = a.dataDir
 	}
-	a.appearance = a.store.GetSetting(ctx, "appearance", "system")
+	a.appearance = a.store.GetSetting(ctx, "appearance", "dark")
 	a.downloadDir = a.store.GetSetting(ctx, "download_dir", filepath.Join(defDownloads, "Torre"))
 	a.ffmpeg = a.store.GetSetting(ctx, "ffmpeg", "")
 	a.playbackMode = stream.Mode(a.store.GetSetting(ctx, "playback_mode", "auto"))

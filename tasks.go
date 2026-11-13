@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/anacrolix/torrent/metainfo"
+	"github.com/egoist/mygo"
 
 	"github.com/torre/app/internal/scraper"
 	"github.com/torre/app/internal/store"
@@ -180,20 +181,20 @@ func (a *app) startDownload(t store.Torrent, announce bool) error {
 		_ = a.store.SetDownload(context.Background(), t.InfoHash, "", "error", err.Error())
 		return err
 	}
-	s.DownloadAll()
 	_ = a.store.SetDownload(context.Background(), t.InfoHash, s.Dir, "downloading", "")
 	if announce {
 		a.win.Update(func() {
-			a.notify("Downloading " + t.Title)
+			a.notify("Fetching metadata for " + t.Title)
 			a.reload()
 		})
 	}
-	go a.monitorDownload(s, t)
 	if err := s.WaitInfo(ctx); err != nil {
 		_ = a.store.SetDownload(context.Background(), t.InfoHash, s.Dir, "error", err.Error())
 		s.SetError(err)
 		return err
 	}
+	s.DownloadAll()
+	go a.monitorDownload(s, t)
 	files, total := a.saveFiles(t.InfoHash, s)
 	if total > 0 {
 		_ = a.store.SetDownload(context.Background(), t.InfoHash, s.Dir, "downloading", "")
@@ -221,6 +222,12 @@ func (a *app) monitorDownload(s *torrents.Session, t store.Torrent) {
 			_ = a.store.SetDownload(context.Background(), t.InfoHash, s.Dir, "done", "")
 			a.win.Update(func() {
 				a.notify(fmt.Sprintf("%s · download complete (%s)", t.Title, bytes(st.Length)))
+				if mygo.NotificationsSupported() {
+					_ = mygo.NewNotification(mygo.NotificationOptions{
+						Title: "Download complete",
+						Body:  t.Title,
+					}).Show()
+				}
 				a.reload()
 			})
 			return

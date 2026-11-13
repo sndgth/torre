@@ -258,9 +258,12 @@ func Parse(name, category string) Info {
 			info.Group = g
 		}
 	}
-	info.Container = strings.TrimPrefix(lower(path.Ext(original)), ".")
-	if info.Container == "" {
-		info.Container = strings.TrimPrefix(lower(path.Ext(clean)), ".")
+	for _, candidate := range []string{original, clean} {
+		ext := strings.TrimPrefix(lower(path.Ext(candidate)), ".")
+		if isContainer(ext) {
+			info.Container = ext
+			break
+		}
 	}
 
 	if info.Kind == Other {
@@ -270,6 +273,15 @@ func Parse(name, category string) Info {
 		}
 	}
 	return info
+}
+
+// isContainer reports whether ext names a video container.
+func isContainer(ext string) bool {
+	switch ext {
+	case "mkv", "mp4", "m4v", "avi", "mov", "webm", "ts", "m2ts", "mpg", "mpeg", "wmv", "flv", "ogv", "3gp":
+		return true
+	}
+	return false
 }
 
 func firstTag(s string, tags []struct{ tag, label string }) string {

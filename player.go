@@ -281,20 +281,20 @@ func (a *app) playerTopBar(c *ui.Context, p palette) {
 func (a *app) playerControls(c *ui.Context, p palette, full bool) {
 	pl := a.player
 	dur := pl.Duration().Seconds()
-	if dur <= 0 {
-		dur = 1
-	}
 	pos := a.playerSeek
 	if !a.seeking {
 		pos = pl.Position().Seconds()
 	}
+	// Until the stream reports its length, keep the knob inside the track
+	// rather than pinned to its end.
+	sliderMax := max(dur, pos+1, 1)
 	bottom := float32(16)
 	ui.Column(c).Absolute().Left(16).Right(16).Bottom(bottom).Padding(10, 14).Radius(14).
 		Background(ui.RGBA(8, 8, 12, 0.86)).Border(1, ui.RGBA(255, 255, 255, 0.09)).
 		Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.35)).Gap(6).Children(func() {
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, clock(pos)).FontSize(10.5).TextColor(ui.Hex("#b8b8c4")).FontFeatures("tnum").Width(44).TextAlign(ui.End)
-			slider := ui.Slider(c, &pos, 0, max(dur, 1)).Grow(1).Label("Position")
+			slider := ui.Slider(c, &pos, 0, sliderMax).Grow(1).Label("Position")
 			if slider.Changed() {
 				a.seeking = true
 				a.playerSeek = pos

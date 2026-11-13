@@ -53,3 +53,20 @@ func TestLiveMetadata(t *testing.T) {
 	st := s.Status()
 	t.Logf("status %+v", st)
 }
+
+func TestStatusBeforeInfo(t *testing.T) {
+	e, err := New(context.Background(), Config{DownloadDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	s, err := e.Add(context.Background(), testMagnet, "", "", "download")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := s.Status()
+	t.Logf("status before info: %+v", st)
+	if !st.MetadataPending {
+		t.Fatal("expected metadata pending")
+	}
+}
