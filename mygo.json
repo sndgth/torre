@@ -27,6 +27,7 @@
         "gst-plugins-good",
         "gst-libav"
       ]
-    }
+    },
+    "command": "torre"
   }
 }
