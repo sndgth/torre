@@ -22,7 +22,7 @@ func (a *app) playRelease(t store.Torrent) {
 	a.playGen++
 	gen := a.playGen
 	a.savePlayback()
-	if a.playTorrent != nil && a.playFile >= 0 && a.playTorrent.InfoHash != t.InfoHash {
+	if a.playTorrent != nil && a.playFile >= 0 && (a.playTorrent.InfoHash != t.InfoHash || a.playFile != t.PlayedFile) {
 		a.stream.StopHLS(a.playTorrent.InfoHash, a.playFile)
 	}
 	if a.player != nil {
@@ -232,7 +232,8 @@ func (a *app) setMuted(m bool) {
 
 // playerTopBar shows the title and the stream's health over the video.
 func (a *app) playerTopBar(c *ui.Context, p palette) {
-	ui.Row(c).Absolute().Top(14).Left(16).Right(16).Height(54).Padding(0, 8).Gap(10).
+	bar := c.TitleBar()
+	ui.Row(c).Absolute().Top(14).Left(16).Right(16+bar.Right).Height(54).Padding(0, 8).Gap(10).
 		AlignItems(ui.Center).Radius(13).Background(ui.RGBA(8, 8, 12, 0.72)).Border(1, ui.RGBA(255, 255, 255, 0.08)).
 		Children(func() {
 			if b := darkIcon(c, "player-back", "arrow-left", "Back"); b.Clicked() {
@@ -374,9 +375,9 @@ func (a *app) playerControls(c *ui.Context, p palette, full bool) {
 					}
 				}
 				ui.Spacer(c)
-				mode := string(a.playbackMode)
-				if ui.Select(c, &mode, []string{"auto", "direct", "remux", "transcode"}).Width(120).Label("Playback mode").Changed() {
-					a.setPlaybackMode(stream.Mode(mode))
+				mode := playbackLabel(a.playbackMode)
+				if ui.Select(c, &mode, playbackOptions()).Width(120).Label("Playback mode").Changed() {
+					a.setPlaybackMode(playbackModeFromLabel(mode))
 				}
 			})
 		}
@@ -438,7 +439,7 @@ func (a *app) switchFile(index int) {
 func (a *app) setPlaybackMode(m stream.Mode) {
 	a.playbackMode = m
 	a.saveSetting("playback_mode", string(m))
-	a.editPlayback = string(m)
+	a.editPlayback = playbackLabel(m)
 	if a.playTorrent != nil {
 		t := *a.playTorrent
 		t.PlayedFile = a.playFile
@@ -452,6 +453,9 @@ func (a *app) setPlaybackMode(m stream.Mode) {
 func (a *app) playTorrentNow() {
 	if a.playTorrent == nil {
 		return
+	}
+	if a.playFile >= 0 {
+		a.stream.StopHLS(a.playTorrent.InfoHash, a.playFile)
 	}
 	t := *a.playTorrent
 	a.playTorrent = nil

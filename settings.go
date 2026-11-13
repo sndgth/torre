@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/torre/app/internal/scraper"
-	"github.com/torre/app/internal/stream"
 )
 
 // settingsPage is the app's preferences.
@@ -89,7 +88,7 @@ func (a *app) playbackSettings(c *ui.Context, p palette) {
 		ui.Row(c).Gap(14).Wrap().Children(func() {
 			ui.Column(c).Gap(4).Width(230).Children(func() {
 				ui.Text(c, "Playback mode").FontSize(11).TextColor(p.muted)
-				if ui.Select(c, &a.editPlayback, []string{"auto", "direct", "remux", "transcode"}).Label("Playback mode").Changed() {
+				if ui.Select(c, &a.editPlayback, playbackOptions()).Label("Playback mode").Changed() {
 					// The select already updated the string.
 				}
 			})
@@ -262,10 +261,7 @@ func (a *app) applySettings() {
 	a.appearance = a.editAppearance
 	a.downloadDir = strings.TrimSpace(a.editDownloadDir)
 	a.ffmpeg = strings.TrimSpace(a.editFfmpeg)
-	a.playbackMode = stream.Mode(a.editPlayback)
-	if a.playbackMode == "" {
-		a.playbackMode = stream.Auto
-	}
+	a.playbackMode = playbackModeFromLabel(a.editPlayback)
 	a.autoScrape = a.editAuto
 	a.scrapePages = max(1, a.editPages)
 	a.seed = a.editSeed

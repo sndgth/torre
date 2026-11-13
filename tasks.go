@@ -60,6 +60,7 @@ func (a *app) scrapeAll(ctx context.Context, sources []scraper.Source, pages int
 	newTotal := 0
 	foundTotal := 0
 	donePages := 0
+	errTotal := 0
 	for _, src := range sources {
 		if ctx.Err() != nil {
 			break
@@ -105,6 +106,9 @@ func (a *app) scrapeAll(ctx context.Context, sources []scraper.Source, pages int
 		if err != nil && !errors.Is(err, context.Canceled) {
 			srcErr = err
 		}
+		if srcErr != nil || len(stats.Errors) > 0 {
+			errTotal++
+		}
 		if ctx.Err() != nil {
 			_ = a.store.RecordScrape(context.Background(), src, stats.Found, stats.Pages, context.Canceled)
 			break
@@ -128,10 +132,18 @@ func (a *app) scrapeAll(ctx context.Context, sources []scraper.Source, pages int
 		a.scrapeSource = ""
 		a.scrapePage = 0
 		a.scrapePagesAt = 0
+		a.scrapeErrors = errTotal
 		a.reload()
-		if foundTotal > 0 {
+		switch {
+		case errors.Is(ctx.Err(), context.Canceled):
+			a.notify("Scrape stopped")
+		case foundTotal > 0 && errTotal > 0:
+			a.notify(fmt.Sprintf("Scraped %s releases · %s new · %d uploaders had errors", count(foundTotal), count(newTotal), errTotal))
+		case foundTotal > 0:
 			a.notify(fmt.Sprintf("Scraped %s releases · %s new", count(foundTotal), count(newTotal)))
-		} else if ctx.Err() == nil {
+		case errTotal > 0:
+			a.notify("The uploader pages could not be read. Check the connection and try again.")
+		default:
 			a.notify("Scrape finished; no releases found")
 		}
 	})

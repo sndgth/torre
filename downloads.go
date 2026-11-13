@@ -42,13 +42,7 @@ func (a *app) downloadsPage(c *ui.Context, p palette) {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Segmented(c, &a.downloadTab, "Active", "Completed", "All").Width(280)
 					ui.Spacer(c)
-					if b := textButton(c, p, "dl-open-folder", "folder", "Open download folder"); b.Clicked() {
-						_ = openPath(a.downloadDir)
-					}
-					if b := accentButton(c, p, "dl-add", "plus", "Add magnet"); b.Clicked() {
-						a.addOpen = true
-						a.addError = ""
-					}
+					ui.Textf(c, "%s in %s", count(len(a.downloads)), a.downloadDir).FontSize(10.5).TextColor(p.faint).SingleLine()
 				})
 				rows := a.filteredDownloads()
 				if len(rows) == 0 {
@@ -187,6 +181,8 @@ func (a *app) downloadDetail(c *ui.Context, p palette) {
 		return
 	}
 	st := a.downloadStatuses[d.InfoHash]
+	a.downloadStatuses[d.InfoHash] = st
+	tor, _ := a.store.Get(context.Background(), d.InfoHash)
 	ui.Column(c).Width(390).Shrink(0).Gap(10).Children(func() {
 		card := ui.Column(c).Padding(16, 16).Radius(14).Background(p.surface).Border(1, p.border).Gap(10)
 		card.Children(func() {
@@ -198,8 +194,9 @@ func (a *app) downloadDetail(c *ui.Context, p palette) {
 				miniStat(c, p, "Remaining", bytes(max(0, st.Length-st.Completed)))
 				miniStat(c, p, "Down", bytes(int64(st.DownloadRate))+"/s")
 				miniStat(c, p, "Up", bytes(int64(st.UploadRate))+"/s")
-				miniStat(c, p, "Seeders", fmt.Sprint(st.Seeders))
+				miniStat(c, p, "Seeders", fmt.Sprint(max(st.Seeders, tor.Seeders)))
 				miniStat(c, p, "Peers", fmt.Sprint(st.Peers))
+				miniStat(c, p, "Swarm", fmt.Sprint(st.TotalPeers))
 				miniStat(c, p, "ETA", duration(st.ETA))
 				miniStat(c, p, "Pieces", fmt.Sprintf("%d/%d", st.PiecesComplete, st.Pieces))
 			})
@@ -262,10 +259,10 @@ func (a *app) downloadDetail(c *ui.Context, p palette) {
 				return
 			}
 			cols := []ui.TableColumn{
-				{Title: "Peer", MinWidth: 120},
-				{Title: "Client", Width: 96},
-				{Title: "Down", Width: 64, Align: ui.End},
-				{Title: "Have", Width: 48, Align: ui.End},
+				{Title: "Peer", MinWidth: 110},
+				{Title: "Client", Width: 88},
+				{Title: "Down", Width: 78, Align: ui.End},
+				{Title: "Have", Width: 56, Align: ui.End},
 			}
 			a.peerList.Selected = nil
 			ui.Table(c, &a.peerList, cols, len(peers), func(row, col int) {

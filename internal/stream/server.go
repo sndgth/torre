@@ -102,9 +102,7 @@ func (s *Server) Close() {
 	for _, j := range jobs {
 		j.stop()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	_ = s.srv.Shutdown(ctx)
+	_ = s.srv.Close()
 }
 
 // StreamURL is the direct URL of a file in a session.

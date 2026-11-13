@@ -117,7 +117,7 @@ func (s *Server) startHLS(ctx context.Context, sess *torrents.Session, index int
 		"-hls_segment_filename", filepath.Join(dir, "seg%05d.ts"),
 		playlist,
 	)
-	cmd := exec.CommandContext(ctx, ffmpeg, args...)
+	cmd := exec.Command(ffmpeg, args...)
 	configureProcess(cmd)
 	j := &job{key: key, dir: dir, playlist: playlist, cmd: cmd, started: time.Now()}
 	cmd.Stderr = &j.stderr
@@ -147,10 +147,15 @@ func (s *Server) startHLS(ctx context.Context, sess *torrents.Session, index int
 	}()
 
 	if err := waitPlaylist(ctx, j); err != nil {
-		// A conversion that could not start should not linger.
+		// A conversion that could not start should not linger or block a
+		// retry.
 		if !j.isFinished() {
 			j.stop()
 		}
+		s.mu.Lock()
+		delete(s.jobs, key)
+		s.mu.Unlock()
+		_ = os.RemoveAll(dir)
 		return "", err
 	}
 	return s.hlsURL(sess.InfoHash, index, mode), nil

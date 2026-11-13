@@ -110,7 +110,7 @@ func (a *app) pageTitle() (string, string) {
 				}
 			}
 		}
-		return "Dashboard", fmt.Sprintf("%s releases · %s shows · %s films", count(a.stats.Total), count(a.stats.Shows), count(a.stats.Movies))
+		return "Dashboard", fmt.Sprintf("%s %s · %s %s · %s %s", count(a.stats.Total), plural(a.stats.Total, "release", "releases"), count(a.stats.Shows), plural(a.stats.Shows, "show", "shows"), count(a.stats.Movies), plural(a.stats.Movies, "film", "films"))
 	case "search":
 		return "Search", "Find a title, group, quality or uploader"
 	case "watchlist":

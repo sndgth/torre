@@ -1,0 +1,37 @@
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install GTK and GStreamer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0 libgstreamer1.0-0 \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-libav
+      - name: Test
+        run: go test ./...
+      - name: Build the Linux app and packages
+        run: go tool mygo build -platform linux/amd64
+      - name: Upload the Linux build
+        uses: actions/upload-artifact@v4
+        with:
+          name: torre-linux-amd64
+          path: build/linux-amd64/
+          if-no-files-found: error

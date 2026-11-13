@@ -29,7 +29,9 @@ func (a *app) view(c *ui.Context) {
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(p.bg).Children(func() {
 		a.sidebar(c, p, bar)
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			a.topbar(c, p, bar)
+			if a.page != "player" {
+				a.topbar(c, p, bar)
+			}
 			switch a.page {
 			case "downloads":
 				a.downloadsPage(c, p)

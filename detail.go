@@ -73,7 +73,15 @@ func (a *app) detailActions(c *ui.Context, p palette, t store.Torrent) {
 			a.playRelease(t)
 		}
 		if b := textButton(c, p, "detail-dl", "download", downloadLabel(t)); b.Clicked() {
-			a.downloadTorrent(t)
+			switch t.DownloadState {
+			case "downloading", "queued", "paused":
+				a.selectedDownload = t.InfoHash
+				a.goTo("downloads")
+			case "done":
+				_ = openPath(t.DownloadDir)
+			default:
+				a.downloadTorrent(t)
+			}
 		}
 		if b := iconButton(c, p, "detail-heart", "heart", watchLabel(t.Watchlisted)); b.Clicked() {
 			go a.toggleWatchlist(t)

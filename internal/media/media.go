@@ -57,6 +57,12 @@ func (i Info) EpisodeLabel() string {
 	if i.Season == 0 && i.Episode == 0 {
 		return ""
 	}
+	if i.Episode == 0 {
+		return "S" + pad(i.Season, 2)
+	}
+	if i.Season == 0 {
+		return "E" + pad(i.Episode, 2)
+	}
 	s := "S" + pad(i.Season, 2) + "E" + pad(i.Episode, 2)
 	if i.Episode2 > i.Episode {
 		s += "-E" + pad(i.Episode2, 2)

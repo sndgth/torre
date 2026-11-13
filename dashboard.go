@@ -38,7 +38,7 @@ func (a *app) statsRow(c *ui.Context, p palette) {
 	}
 	ui.Row(c).Gap(10).Children(func() {
 		statCard(c, p, "Library", count(a.stats.Total), "releases indexed", p.accent)
-		statCard(c, p, "Shows", count(a.stats.Shows), "episodes and seasons", p.accent3)
+		statCard(c, p, "Shows", count(a.stats.Shows), "in your library", p.accent3)
 		statCard(c, p, "Films", count(a.stats.Movies), "features and docs", ui.Hex("#a78bfa"))
 		statCard(c, p, "Healthy", count(healthy), "with live seeders", p.success)
 		statCard(c, p, "Downloading", count(a.stats.Downloads), fmt.Sprintf("%d completed", a.stats.Completed), p.warning)
@@ -139,7 +139,7 @@ func (a *app) filters(c *ui.Context, p palette) {
 			}
 		}
 		ui.Spacer(c)
-		ui.Textf(c, "%s releases", count(len(a.torrents))).FontSize(11).TextColor(p.faint)
+		ui.Textf(c, "%s %s", count(len(a.torrents)), plural(len(a.torrents), "release", "releases")).FontSize(11).TextColor(p.faint)
 	})
 }
 
@@ -160,9 +160,7 @@ func (a *app) torrentList(c *ui.Context, p palette) {
 		})
 		a.list.Key = func(i int) any { return a.torrents[i].InfoHash }
 		a.list.Label = func(i int) string { return a.torrents[i].Title }
-		a.list.Selected = &a.selectedIndex
-		list := ui.List(c, &a.list, len(a.torrents), func(i int) { a.torrentRow(c, p, i) }).Grow(1)
-		list.Children(func() {
+		ui.List(c, &a.list, len(a.torrents), func(i int) { a.torrentRow(c, p, i) }).Grow(1).Children(func() {
 			if len(a.torrents) == 0 {
 				emptyState(c, p, "search", "Nothing here yet", "Scrape an uploader, clear a filter, or add a magnet link to start your library.", func() {
 					if b := accentButton(c, p, "empty-scrape", "refresh", "Scrape now"); b.Clicked() {
@@ -171,12 +169,6 @@ func (a *app) torrentList(c *ui.Context, p palette) {
 				})
 			}
 		})
-		if list.Changed() && a.selectedIndex >= 0 && a.selectedIndex < len(a.torrents) {
-			a.selectedHash = a.torrents[a.selectedIndex].InfoHash
-		}
-		if list.Submitted() && a.selectedIndex >= 0 && a.selectedIndex < len(a.torrents) {
-			a.playRelease(a.torrents[a.selectedIndex])
-		}
 	})
 }
 
@@ -184,8 +176,8 @@ func (a *app) torrentList(c *ui.Context, p palette) {
 func (a *app) torrentRow(c *ui.Context, p palette, i int) {
 	t := a.torrents[i]
 	selected := i == a.selectedIndex
-	row := ui.Row(c).Height(62).Padding(0, 14).Gap(12).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(p.border)
+	row := ui.ButtonBase(c.Key("row-"+t.InfoHash)).Height(62).Radius(0).Label(t.Title).
+		Cursor(ui.CursorPointer).BorderWidth(0, 0, 1, 0).BorderColor(p.border)
 	switch {
 	case selected:
 		row.Background(p.selection)
@@ -201,45 +193,58 @@ func (a *app) torrentRow(c *ui.Context, p palette, i int) {
 		kind = p.muted
 		kindLabel = "OTHER"
 	}
+	clicked := row.Clicked()
+	double := row.DoubleClicked()
 	row.Children(func() {
-		ui.Box(c).Width(3).Height(28).Radius(2).Background(kind).Shrink(0)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, t.Title).FontSize(13).Bold().TextColor(p.text).SingleLine().Grow(1).MinWidth(0)
-				if t.Quality == "2160p" {
-					ui.Badge(c, "4K").Background(p.accent.Alpha(0.18)).TextColor(p.accent2)
+		ui.Row(c).Fill().Padding(0, 14).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Width(3).Height(28).Radius(2).Background(kind).Shrink(0)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, t.Title).FontSize(13).Bold().TextColor(p.text).SingleLine().Grow(1).MinWidth(0)
+					if t.Quality == "2160p" {
+						ui.Badge(c, "4K").Background(p.accent.Alpha(0.18)).TextColor(p.accent2)
+					}
+					if t.DownloadState == "done" {
+						ui.Badge(c, "ON DISK").Background(p.success.Alpha(0.16)).TextColor(p.success)
+					}
+				})
+				meta := asLines(t.Info().Subtitle(), t.Codec, t.Group, bytes(t.Size), t.Uploader)
+				ui.Text(c, meta).FontSize(10.5).TextColor(p.muted).SingleLine()
+			})
+			if a.rowWidth > 1180 {
+				ui.Box(c).Width(64).Children(func() {
+					pill(c, strings.ToUpper(kindLabel), kind, kind.Alpha(0.16))
+				})
+				ui.Text(c, bytes(t.Size)).FontSize(11).TextColor(p.muted).Width(76).TextAlign(ui.End)
+				ui.Row(c).Width(90).Gap(8).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+					dot(c, healthColor(p, t.Seeders), 6)
+					ui.Text(c, fmt.Sprint(t.Seeders)).FontSize(11).Bold().TextColor(healthColor(p, t.Seeders))
+					ui.Text(c, "· "+fmt.Sprint(t.Leechers)).FontSize(10.5).TextColor(p.faint)
+				})
+				ui.Text(c, agoShort(t.LastScraped)).FontSize(10.5).TextColor(p.faint).Width(68).TextAlign(ui.End)
+			}
+			ui.Row(c).Gap(2).Shrink(0).Children(func() {
+				if b := iconButton(c, p, "row-play-"+t.InfoHash, "play", "Play "+t.Title); b.Clicked() {
+					a.playRelease(t)
 				}
-				if t.DownloadState == "done" {
-					ui.Badge(c, "ON DISK").Background(p.success.Alpha(0.16)).TextColor(p.success)
+				if b := iconButton(c, p, "row-dl-"+t.InfoHash, "download", "Download "+t.Title); b.Clicked() {
+					a.downloadTorrent(t)
+				}
+				if b := iconButton(c, p, "row-heart-"+t.InfoHash, heartIcon(t.Watchlisted), watchLabel(t.Watchlisted)); b.Clicked() {
+					go a.toggleWatchlist(t)
 				}
 			})
-			meta := asLines(t.Info().Subtitle(), t.Codec, t.Group, bytes(t.Size), t.Uploader)
-			ui.Text(c, meta).FontSize(10.5).TextColor(p.muted).SingleLine()
-		})
-		if a.rowWidth > 1180 {
-			ui.Box(c).Width(64).Children(func() {
-				pill(c, strings.ToUpper(kindLabel), kind, kind.Alpha(0.16))
-			})
-			ui.Text(c, bytes(t.Size)).FontSize(11).TextColor(p.muted).Width(76).TextAlign(ui.End)
-			ui.Row(c).Width(90).Gap(8).AlignItems(ui.Center).Justify(ui.End).Children(func() {
-				dot(c, healthColor(p, t.Seeders), 6)
-				ui.Text(c, fmt.Sprint(t.Seeders)).FontSize(11).Bold().TextColor(healthColor(p, t.Seeders))
-				ui.Text(c, "· "+fmt.Sprint(t.Leechers)).FontSize(10.5).TextColor(p.faint)
-			})
-			ui.Text(c, agoShort(t.LastScraped)).FontSize(10.5).TextColor(p.faint).Width(68).TextAlign(ui.End)
-		}
-		ui.Row(c).Gap(2).Shrink(0).Children(func() {
-			if b := iconButton(c, p, "row-play-"+t.InfoHash, "play", "Play "+t.Title); b.Clicked() {
-				a.playRelease(t)
-			}
-			if b := iconButton(c, p, "row-dl-"+t.InfoHash, "download", "Download "+t.Title); b.Clicked() {
-				a.downloadTorrent(t)
-			}
-			if b := iconButton(c, p, "row-heart-"+t.InfoHash, heartIcon(t.Watchlisted), watchLabel(t.Watchlisted)); b.Clicked() {
-				go a.toggleWatchlist(t)
-			}
 		})
 	})
+	if clicked {
+		a.selectedIndex = i
+		a.selectedHash = t.InfoHash
+	}
+	if double {
+		a.selectedIndex = i
+		a.selectedHash = t.InfoHash
+		a.playRelease(t)
+	}
 	row.ContextMenu(func(m *ui.Menu) {
 		if m.Item("Play").Chosen() {
 			a.playRelease(t)

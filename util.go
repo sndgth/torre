@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/torre/app/internal/stream"
 )
 
 // bytes formats a size as "1.4 GB".
@@ -145,4 +147,43 @@ func healthColor(p palette, seeders int) ui.Color {
 	default:
 		return p.danger
 	}
+}
+
+// playbackLabel names a playback mode for the interface.
+func playbackLabel(m stream.Mode) string {
+	switch m {
+	case stream.Direct:
+		return "Direct"
+	case stream.Remux:
+		return "Remux"
+	case stream.Transcode:
+		return "Transcode"
+	default:
+		return "Auto"
+	}
+}
+
+func playbackOptions() []string {
+	return []string{"Auto", "Direct", "Remux", "Transcode"}
+}
+
+func playbackModeFromLabel(s string) stream.Mode {
+	switch s {
+	case "Direct":
+		return stream.Direct
+	case "Remux":
+		return stream.Remux
+	case "Transcode":
+		return stream.Transcode
+	default:
+		return stream.Auto
+	}
+}
+
+// plural picks a singular or plural noun.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }

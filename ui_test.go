@@ -1,0 +1,199 @@
+package main
+
+import (
+	stdbytes "bytes"
+	"context"
+	"image"
+	"image/color"
+	"image/gif"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/torre/app/internal/scraper"
+	"github.com/torre/app/internal/store"
+	"github.com/torre/app/internal/torrents"
+)
+
+func TestRenderDashboard(t *testing.T) {
+	dir := t.TempDir()
+	s, err := store.Open(context.Background(), filepath.Join(dir, "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := time.Now()
+	rows := []scraper.Torrent{
+		{InfoHash: "1111111111111111111111111111111111111111", Name: "Shetland S11E01 720p HEVC x265-MeGusta", Magnet: "magnet:?xt=urn:btih:1111111111111111111111111111111111111111", Category: "Video > HD - TV shows", Uploader: "jajaja", Size: 201000000, Seeders: 6, Leechers: 10, UploadedAt: now, ScrapedAt: now},
+		{InfoHash: "2222222222222222222222222222222222222222", Name: "Resident.Evil.2026.2160p.iT.WEBRip.DDP5.1.Atmos.DV.HDR10P+.x265-NeoNoir", Magnet: "magnet:?xt=urn:btih:2222222222222222222222222222222222222222", Category: "Video > UHD/4k - Movies", Uploader: "Donk0013", Size: 4870000000, Seeders: 140, Leechers: 349, UploadedAt: now.Add(-48 * time.Hour), ScrapedAt: now},
+		{InfoHash: "3333333333333333333333333333333333333333", Name: "The Real Housewives of Orange County S20E19 1080p HEVC x265-MeGusta", Magnet: "magnet:?xt=urn:btih:3333333333333333333333333333333333333333", Category: "Video > HD - TV shows", Uploader: "jajaja", Size: 637000000, Seeders: 0, Leechers: 0, UploadedAt: now.Add(-2 * time.Hour), ScrapedAt: now},
+		{InfoHash: "4444444444444444444444444444444444444444", Name: "MobLand.S02E08.1080p.WEBRip.10Bit.DDP5.1.x265-NeoNoir", Magnet: "magnet:?xt=urn:btih:4444444444444444444444444444444444444444", Category: "Video > HD - TV shows", Uploader: "Donk0013", Size: 1300000000, Seeders: 1055, Leechers: 1057, UploadedAt: now.Add(-7 * 24 * time.Hour), ScrapedAt: now},
+	}
+	if _, err := s.SavePage(context.Background(), "jajaja", rows); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.SetWatchlist(context.Background(), rows[0].InfoHash, true)
+	a := newApp()
+	a.store = s
+	a.appearance = "dark"
+	a.page = "dashboard"
+	a.torrents, _ = s.List(context.Background(), store.Filter{Sort: "recent"})
+	a.stats, _ = s.Stats(context.Background())
+	a.sources, _ = s.Sources(context.Background())
+	a.sourceCounts, _ = s.SourceCounts(context.Background())
+	a.continueWatching, _ = s.ContinueWatching(context.Background(), 5)
+	a.selectedIndex = 1
+	a.selectedHash = a.torrents[1].InfoHash
+	a.downloadStatuses = map[string]torrents.Status{}
+	tt := ui.NewTester(a.view, 1380, 880)
+	tt.SetDark(true)
+	if !tt.HasText("Dashboard") || !tt.HasText("Shetland") {
+		t.Fatalf("texts: %v", tt.Texts())
+	}
+	f, err := os.Create("/tmp/torre-dashboard.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, tt.Image()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func testApp(t *testing.T) (*app, *store.Store) {
+	t.Helper()
+	dir := t.TempDir()
+	s, err := store.Open(context.Background(), filepath.Join(dir, "t.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	now := time.Now()
+	rows := []scraper.Torrent{
+		{InfoHash: "1111111111111111111111111111111111111111", Name: "Shetland S11E01 720p HEVC x265-MeGusta", Magnet: "magnet:?xt=urn:btih:1111111111111111111111111111111111111111", Category: "Video > HD - TV shows", Uploader: "jajaja", Size: 201000000, Seeders: 6, Leechers: 10, UploadedAt: now, ScrapedAt: now},
+		{InfoHash: "2222222222222222222222222222222222222222", Name: "Resident.Evil.2026.2160p.iT.WEBRip.DDP5.1.Atmos.DV.HDR10P+.x265-NeoNoir", Magnet: "magnet:?xt=urn:btih:2222222222222222222222222222222222222222", Category: "Video > UHD/4k - Movies", Uploader: "Donk0013", Size: 4870000000, Seeders: 140, Leechers: 349, UploadedAt: now.Add(-48 * time.Hour), ScrapedAt: now},
+	}
+	if _, err := s.SavePage(context.Background(), "jajaja", rows); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.SetDownload(context.Background(), rows[0].InfoHash, "/tmp/Torre/Shetland", "downloading", "")
+	_ = s.SetMeta(context.Background(), rows[0].InfoHash, 900000000, []store.File{
+		{InfoHash: rows[0].InfoHash, Index: 0, Path: "Shetland.S11E01.720p.mkv", Size: 890000000, Selected: true},
+		{InfoHash: rows[0].InfoHash, Index: 1, Path: "Shetland.S11E01.srt", Size: 10000000, Selected: true},
+	})
+	a := newApp()
+	a.store = s
+	a.appearance = "dark"
+	a.downloadDir = "/tmp/Torre"
+	a.dataDir = dir
+	a.dbPath = s.Path()
+	eng, err := torrents.New(context.Background(), torrents.Config{DownloadDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(eng.Close)
+	a.engine = eng
+	a.stats, _ = s.Stats(context.Background())
+	a.sources, _ = s.Sources(context.Background())
+	a.sourceCounts, _ = s.SourceCounts(context.Background())
+	a.torrents, _ = s.List(context.Background(), store.Filter{Sort: "recent"})
+	a.continueWatching, _ = s.ContinueWatching(context.Background(), 5)
+	a.downloads, _ = s.Downloads(context.Background())
+	a.downloadStatuses = map[string]torrents.Status{
+		rows[0].InfoHash: {InfoHash: rows[0].InfoHash, Length: 900000000, Completed: 360000000, Progress: 0.4, DownloadRate: 2_400_000, UploadRate: 300_000, Seeders: 22, Peers: 64, Pieces: 1024, PiecesComplete: 410, ETA: 4 * time.Minute,
+			Files: []torrents.File{{Index: 0, Path: "Shetland.S11E01.720p.mkv", Size: 890000000, Completed: 350000000, Selected: true, Video: true}, {Index: 1, Path: "Shetland.S11E01.srt", Size: 10000000, Completed: 10000000, Selected: true}}},
+	}
+	a.downloadPeers = map[string][]torrents.Peer{
+		rows[0].InfoHash: {{Address: "185.125.190.58:51413", Client: "qBittorrent 5.0", DownloadRate: 900000, Progress: 0.92}, {Address: "[2001:db8::1]:6881", Client: "Transmission 4", DownloadRate: 300000, Progress: 0.74}},
+	}
+	a.selectedDownload = rows[0].InfoHash
+	a.selectedIndex = 1
+	a.selectedHash = rows[1].InfoHash
+	return a, s
+}
+
+func TestRenderPages(t *testing.T) {
+	a, _ := testApp(t)
+	for _, page := range []string{"downloads", "settings", "player"} {
+		a.page = page
+		a.editDownloadDir = a.downloadDir
+		a.editPlayback = "auto"
+		a.editAppearance = "dark"
+		a.editPages = 5
+		a.editConns = 60
+		tt := ui.NewTester(a.view, 1380, 880)
+		tt.SetDark(true)
+		f, err := os.Create("/tmp/torre-" + page + ".png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(f, tt.Image()); err != nil {
+			f.Close()
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+	a.page = "dashboard"
+	a.addOpen = true
+	tt := ui.NewTester(a.view, 1380, 880)
+	tt.SetDark(true)
+	f, err := os.Create("/tmp/torre-modal.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, tt.Image()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRenderPlayer(t *testing.T) {
+	a, _ := testApp(t)
+	// A tiny animated GIF plays without the system's media framework.
+	var buf stdbytes.Buffer
+	pal := color.Palette{color.RGBA{230, 0, 126, 255}, color.RGBA{10, 10, 16, 255}}
+	g := &gif.GIF{LoopCount: 0}
+	for i := 0; i < 2; i++ {
+		img := image.NewPaletted(image.Rect(0, 0, 64, 36), pal)
+		for x := 0; x < 64; x++ {
+			for y := 0; y < 36; y++ {
+				img.SetColorIndex(x, y, uint8((x/8+i)%2))
+			}
+		}
+		g.Image = append(g.Image, img)
+		g.Delay = append(g.Delay, 50)
+	}
+	if err := gif.EncodeAll(&buf, g); err != nil {
+		t.Fatal(err)
+	}
+	d, err := ui.NewGIFDecoder(buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl, err := ui.NewVideoPlayer(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pl.Close()
+	a.page = "player"
+	tor := a.torrents[0]
+	a.playTorrent = &tor
+	a.player = pl
+	a.playFile = 0
+	a.playFiles = []torrents.File{{Index: 0, Path: "Shetland.S11E01.720p.mkv", Size: 900000000, Video: true}}
+	a.playStatus = torrents.Status{Peers: 12, Seeders: 4, DownloadRate: 1200000, Progress: 0.3}
+	tt := ui.NewTester(a.view, 1380, 880)
+	tt.SetDark(true)
+	f, err := os.Create("/tmp/torre-player-video.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, tt.Image()); err != nil {
+		t.Fatal(err)
+	}
+}

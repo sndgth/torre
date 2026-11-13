@@ -280,7 +280,7 @@ func (a *app) loadSettings() {
 	a.editAuto = a.autoScrape
 	a.editSeed = a.seed
 	a.editConns = a.maxConns
-	a.editPlayback = string(a.playbackMode)
+	a.editPlayback = playbackLabel(a.playbackMode)
 	a.editAppearance = a.appearance
 	a.editConfirm = a.confirmRemove
 	a.editResume = a.resumePlayback
@@ -306,25 +306,35 @@ func (a *app) setMenu() {
 		{Role: mygo.RoleAppMenu},
 		{Role: mygo.RoleEditMenu},
 		{Label: "Library", Submenu: []*mygo.MenuItem{
-			{Label: "Dashboard", Accelerator: "CmdOrCtrl+1", Click: func(*mygo.MenuItem, *mygo.Window) { a.goTo("dashboard") }},
-			{Label: "Search", Accelerator: "CmdOrCtrl+2", Click: func(*mygo.MenuItem, *mygo.Window) { a.goTo("search") }},
-			{Label: "Downloads", Accelerator: "CmdOrCtrl+3", Click: func(*mygo.MenuItem, *mygo.Window) { a.goTo("downloads") }},
-			{Label: "Player", Accelerator: "CmdOrCtrl+4", Click: func(*mygo.MenuItem, *mygo.Window) { a.goTo("player") }},
-			{Label: "Watchlist", Accelerator: "CmdOrCtrl+5", Click: func(*mygo.MenuItem, *mygo.Window) { a.goTo("watchlist") }},
+			{Label: "Dashboard", Accelerator: "CmdOrCtrl+1", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.goTo("dashboard") }) }},
+			{Label: "Search", Accelerator: "CmdOrCtrl+2", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.goTo("search") }) }},
+			{Label: "Downloads", Accelerator: "CmdOrCtrl+3", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.goTo("downloads") }) }},
+			{Label: "Player", Accelerator: "CmdOrCtrl+4", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.goTo("player") }) }},
+			{Label: "Watchlist", Accelerator: "CmdOrCtrl+5", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.goTo("watchlist") }) }},
 			mygo.Separator(),
-			{Label: "Scrape Now", Accelerator: "CmdOrCtrl+R", Click: func(*mygo.MenuItem, *mygo.Window) { a.startScrape() }},
-			{Label: "Add Magnet Link…", Accelerator: "CmdOrCtrl+N", Click: func(*mygo.MenuItem, *mygo.Window) { a.addOpen = true }},
+			{Label: "Scrape Now", Accelerator: "CmdOrCtrl+R", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(a.startScrape) }},
+			{Label: "Add Magnet Link…", Accelerator: "CmdOrCtrl+N", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.addOpen = true }) }},
 		}},
 		{Role: mygo.RoleViewMenu},
 		{Role: mygo.RoleWindowMenu},
 		{Label: "Help", Submenu: []*mygo.MenuItem{
-			{Label: "Keyboard Shortcuts", Click: func(*mygo.MenuItem, *mygo.Window) { a.shortcutsOpen = true }},
+			{Label: "Keyboard Shortcuts", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.shortcutsOpen = true }) }},
 			{Label: "Torre on GitHub", Click: openURL("https://github.com/torre-app/torre")},
 			{Label: "The Pirate Bay", Click: openURL(scraper.DefaultBaseURL)},
 			mygo.Separator(),
-			{Label: "About Torre", Click: func(*mygo.MenuItem, *mygo.Window) { a.aboutOpen = true }},
+			{Label: "About Torre", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.aboutOpen = true }) }},
 		}},
 	}))
+}
+
+// onUI runs fn on the UI thread and asks for a frame. Use it from native
+// menus and dialogs, whose callbacks may come between frames.
+func (a *app) onUI(fn func()) {
+	if a.win == nil {
+		fn()
+		return
+	}
+	a.win.Update(fn)
 }
 
 // goTo shows a page.
