@@ -65,7 +65,7 @@ func settingsCard(c *ui.Context, p palette, title, subtitle string, fn func()) {
 }
 
 func (a *app) librarySettings(c *ui.Context, p palette) {
-	settingsCard(c, p, "Library", "Where Torre writes what it streams and downloads. Streaming leaves a growing file here; downloads keep the whole torrent.", func() {
+	settingsCard(c, p, "Library", "Where completed downloads live. Streaming keeps a bounded window in RAM and never writes the playing file here.", func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.TextInput(c, &a.editDownloadDir).Grow(1).Label("Download folder")
 			if b := textButton(c, p, "browse-downloads", "folder", "Change"); b.Clicked() {
@@ -79,7 +79,7 @@ func (a *app) librarySettings(c *ui.Context, p palette) {
 				_ = openPath(a.editDownloadDir)
 			}
 		})
-		ui.Textf(c, "New torrents use this folder. Active torrents keep the folder they started in.").FontSize(10).TextColor(p.faint).Wrap()
+		ui.Textf(c, "New downloads use this folder. Active downloads keep the folder they started in.").FontSize(10).TextColor(p.faint).Wrap()
 	})
 }
 
@@ -113,13 +113,22 @@ func (a *app) playbackSettings(c *ui.Context, p palette) {
 				ui.Text(c, "FFmpeg not found. Direct MP4 playback still works; MKV and HEVC need FFmpeg or an external player.").FontSize(10.5).TextColor(p.warning).Wrap()
 			}
 		})
-		ui.Row(c).Gap(18).Wrap().Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
+		ui.Row(c).Gap(20).Wrap().Children(func() {
+			ui.Column(c).Gap(2).Width(220).Children(func() {
 				ui.Text(c, "Resume where I stopped").FontSize(11.5).TextColor(p.text)
 				ui.Text(c, "Keeps the position of every video.").FontSize(10).TextColor(p.faint)
 			})
 			ui.Switch(c, &a.editResume)
+			ui.Column(c).Gap(4).Width(230).Children(func() {
+				ui.Text(c, "Stream cache (RAM)").FontSize(11).TextColor(p.muted)
+				cache := float64(a.editStreamCache)
+				if ui.NumberInput(c, &cache, 64, 4096, 64).Width(150).Label("Stream cache in megabytes").Changed() {
+					a.editStreamCache = int(cache)
+				}
+			})
 		})
+		ui.Text(c, "Streaming keeps only a window of pieces in memory. It never writes the playing file to disk; Download writes to the media folder.").
+			FontSize(10).TextColor(p.faint).Wrap()
 	})
 }
 
@@ -266,6 +275,7 @@ func (a *app) applySettings() {
 	a.scrapePages = max(1, a.editPages)
 	a.seed = a.editSeed
 	a.maxConns = max(10, a.editConns)
+	a.streamCacheMB = max(64, min(4096, a.editStreamCache))
 	a.confirmRemove = a.editConfirm
 	a.resumePlayback = a.editResume
 
@@ -277,6 +287,7 @@ func (a *app) applySettings() {
 	a.saveSetting("scrape_pages", fmt.Sprint(a.scrapePages))
 	a.saveSetting("seed", boolSetting(a.seed))
 	a.saveSetting("max_conns", fmt.Sprint(a.maxConns))
+	a.saveSetting("stream_cache_mb", fmt.Sprint(a.streamCacheMB))
 	a.saveSetting("confirm_remove", boolSetting(a.confirmRemove))
 	a.saveSetting("resume_playback", boolSetting(a.resumePlayback))
 
@@ -285,6 +296,7 @@ func (a *app) applySettings() {
 		return
 	}
 	a.engine.SetSeed(a.seed)
+	a.engine.SetStreamCacheBytes(int64(a.streamCacheMB) << 20)
 	a.stream.SetFFmpeg(a.ffmpeg)
 	a.editSaved = "Saved at " + time.Now().Format("15:04:05")
 	a.notify("Settings saved")

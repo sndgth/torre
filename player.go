@@ -29,6 +29,9 @@ func (a *app) playRelease(t store.Torrent) {
 		a.player.Close()
 		a.player = nil
 	}
+	if a.playSession != nil {
+		a.playSession.ClearStreamCache()
+	}
 	a.page = "player"
 	a.playTorrent = &t
 	a.playError = ""
@@ -62,6 +65,10 @@ func (a *app) playRelease(t store.Torrent) {
 		})
 		if err := s.WaitInfo(ctx); err != nil {
 			a.playFailed(gen, "No metadata", err)
+			return
+		}
+		if err := s.EnsureStorage(ctx); err != nil {
+			a.playFailed(gen, "Could not open stream storage", err)
 			return
 		}
 		file := s.BestFile(t.PlayedFile)
@@ -120,7 +127,7 @@ func (a *app) playRelease(t store.Torrent) {
 			a.playWarning = warning
 			a.playLoading = ""
 			a.playModeUsed = chosen
-			p.SetVolume(a.playerVolume).SetMuted(a.playerMuted)
+			p.SetVolume(a.playerVolume).SetMuted(a.playerMuted).SetRate(a.playerRate)
 			if a.playResumeTo > 3 {
 				p.Seek(time.Duration(a.playResumeTo * float64(time.Second)))
 				a.resumeApplied = true
@@ -249,7 +256,9 @@ func (a *app) playerTopBar(c *ui.Context, p palette) {
 				if a.playStatus.DownloadRate > 0 {
 					meta = append(meta, bytes(int64(a.playStatus.DownloadRate))+"/s")
 				}
-				if a.playStatus.Progress > 0 {
+				if a.playStatus.CacheBytes > 0 {
+					meta = append(meta, bytes(a.playStatus.CacheBytes)+" in RAM")
+				} else if a.playStatus.Progress > 0 {
 					meta = append(meta, percent(a.playStatus.Progress)+" cached")
 				}
 				if a.playFile >= 0 && a.playFile < len(a.playFiles) {
@@ -257,6 +266,9 @@ func (a *app) playerTopBar(c *ui.Context, p palette) {
 				}
 				ui.Text(c, strings.Join(meta, " · ")).FontSize(10).TextColor(ui.Hex("#a8a8b4")).SingleLine()
 			})
+			if a.playerRate != 1 {
+				pill(c, fmt.Sprintf("%.1f×", a.playerRate), p.accent2, p.accent2.Alpha(0.18))
+			}
 			mode := "Direct"
 			switch a.playModeUsed {
 			case stream.Remux:
@@ -339,6 +351,9 @@ func (a *app) playerControls(c *ui.Context, p palette, full bool) {
 			if len(stats) > 0 {
 				ui.Text(c, strings.Join(stats, " · ")).FontSize(10).TextColor(ui.Hex("#8f8f9d")).SingleLine()
 			}
+			if b := rateButton(c, a.playerRate); b.Clicked() {
+				a.cycleRate()
+			}
 			if b := darkIcon(c, "player-mode", "settings", "Playback mode"); b.Clicked() {
 				a.modeOpen = true
 			}
@@ -382,6 +397,38 @@ func (a *app) playerControls(c *ui.Context, p palette, full bool) {
 			})
 		}
 	})
+}
+
+// rateButton cycles the player's speed: 1.0x, 1.5x, 2.0x.
+func rateButton(c *ui.Context, rate float64) ui.Element {
+	label := fmt.Sprintf("%.1f×", rate)
+	b := ui.ButtonBase(c.Key("player-rate")).Width(48).Height(30).Radius(8).Label("Playback speed " + label).
+		Tooltip("Playback speed").Cursor(ui.CursorPointer)
+	if b.Hovered() {
+		b.Background(ui.RGBA(255, 255, 255, 0.10))
+	}
+	if b.Pressed() {
+		b.Background(ui.RGBA(255, 255, 255, 0.16))
+	}
+	b.Children(func() {
+		ui.Text(c, label).FontSize(10.5).Bold().TextColor(ui.Hex("#f0f0f5")).FontFeatures("tnum")
+	})
+	return b
+}
+
+// cycleRate moves through the three speeds the player offers.
+func (a *app) cycleRate() {
+	switch a.playerRate {
+	case 1:
+		a.playerRate = 1.5
+	case 1.5:
+		a.playerRate = 2
+	default:
+		a.playerRate = 1
+	}
+	if a.player != nil {
+		a.player.SetRate(a.playerRate)
+	}
 }
 
 func playPauseIcon(playing bool) string {
@@ -471,6 +518,9 @@ func (a *app) stopPlayer() {
 	if a.player != nil {
 		a.player.Close()
 		a.player = nil
+	}
+	if a.playSession != nil {
+		a.playSession.ClearStreamCache()
 	}
 	a.playSession = nil
 	a.playTorrent = nil

@@ -125,6 +125,7 @@ func TestRenderPages(t *testing.T) {
 		a.editAppearance = "dark"
 		a.editPages = 5
 		a.editConns = 60
+		a.editStreamCache = 512
 		tt := ui.NewTester(a.view, 1380, 880)
 		tt.SetDark(true)
 		f, err := os.Create("/tmp/torre-" + page + ".png")
@@ -188,6 +189,21 @@ func TestRenderPlayer(t *testing.T) {
 	a.playStatus = torrents.Status{Peers: 12, Seeders: 4, DownloadRate: 1200000, Progress: 0.3}
 	tt := ui.NewTester(a.view, 1380, 880)
 	tt.SetDark(true)
+	if !tt.HasText("1.0×") {
+		t.Fatalf("speed control missing: %v", tt.Texts())
+	}
+	if err := tt.Click("Playback speed 1.0×"); err != nil {
+		t.Fatal(err)
+	}
+	if a.playerRate != 1.5 {
+		t.Fatalf("rate after click = %v, want 1.5", a.playerRate)
+	}
+	if err := tt.Click("Playback speed 1.5×"); err != nil {
+		t.Fatal(err)
+	}
+	if a.playerRate != 2 {
+		t.Fatalf("rate after second click = %v, want 2", a.playerRate)
+	}
 	f, err := os.Create("/tmp/torre-player-video.png")
 	if err != nil {
 		t.Fatal(err)

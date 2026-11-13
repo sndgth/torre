@@ -160,6 +160,10 @@ func (a *app) stopScrape() {
 
 // downloadTorrent starts a download and shows it in the download manager.
 func (a *app) downloadTorrent(t store.Torrent) {
+	if a.playTorrent != nil && a.playTorrent.InfoHash == t.InfoHash {
+		a.stopPlayer()
+		a.notify("Stopped streaming to start the download")
+	}
 	a.page = "downloads"
 	a.selectedDownload = t.InfoHash
 	a.downloadTab = 0
@@ -181,7 +185,6 @@ func (a *app) startDownload(t store.Torrent, announce bool) error {
 		_ = a.store.SetDownload(context.Background(), t.InfoHash, "", "error", err.Error())
 		return err
 	}
-	_ = a.store.SetDownload(context.Background(), t.InfoHash, s.Dir, "downloading", "")
 	if announce {
 		a.win.Update(func() {
 			a.notify("Fetching metadata for " + t.Title)
@@ -193,12 +196,14 @@ func (a *app) startDownload(t store.Torrent, announce bool) error {
 		s.SetError(err)
 		return err
 	}
+	if err := s.PromoteToDownload(ctx); err != nil {
+		_ = a.store.SetDownload(context.Background(), t.InfoHash, "", "error", err.Error())
+		return err
+	}
 	s.DownloadAll()
+	_ = a.store.SetDownload(context.Background(), t.InfoHash, s.Dir, "downloading", "")
 	go a.monitorDownload(s, t)
 	files, total := a.saveFiles(t.InfoHash, s)
-	if total > 0 {
-		_ = a.store.SetDownload(context.Background(), t.InfoHash, s.Dir, "downloading", "")
-	}
 	a.win.Update(func() {
 		a.selectedDownload = t.InfoHash
 		a.reload()

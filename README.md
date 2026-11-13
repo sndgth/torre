@@ -21,14 +21,19 @@ system's video player. No browser, no account, no telemetry.
 - **Keeps a real library.** Torrents, magnets, sizes, seeders, leechers,
   upload dates and the time each was scraped are stored in SQLite. Watchlist,
   resume points, downloads and settings live there as well.
-- **Streams while it downloads.** The built-in
-  [anacrolix/torrent](https://github.com/anacrolix/torrent) client serves the
-  selected file over a loopback HTTP server with byte ranges, so seeking works
-  while pieces arrive.
+- **Streams without filling the disk.** The built-in
+  [anacrolix/torrent](https://github.com/anacrolix/torrent) client keeps a
+  bounded window of pieces in RAM and serves it over a loopback HTTP server
+  with byte ranges. Pieces behind the playhead are evicted; a 20 GB release
+  never has to land on disk. Download is the explicit path that keeps media.
+- **Newest uploads first.** The dashboard opens sorted by the upload time on
+  The Pirate Bay, newest to oldest. Scraping walks each uploader's pages in that
+  same order.
 - **Plays in the app.** MyGo's native video element uses AVFoundation on macOS,
   Media Foundation on Windows and GStreamer on Linux. MP4 plays direct; MKV,
   AVI and HEVC are remuxed or converted to HLS with FFmpeg when it is
-  installed. The stream URL can also be copied into VLC.
+  installed. Playback speed cycles through 1.0×, 1.5× and 2.0×, and the stream
+  URL can be copied into VLC.
 - **Shows the whole swarm.** The Downloads page has progress, download and
   upload speed, ETA, connected peers, seeders, pieces, per-file progress and a
   live peer table.
@@ -77,12 +82,14 @@ sudo apt install libgtk-3-0 gstreamer1.0-plugins-base \
    the sidebar shows the progress.
 2. Click a release to see its metadata. Press **Play** to stream it, **Download**
    to fetch the whole torrent, or the heart to save it to the watchlist.
-3. Set the media folder in **Settings**. Streaming writes a growing file there;
-   downloading keeps the complete torrent.
+3. Set the media folder in **Settings**. Streaming keeps a bounded RAM window and
+   does not write the playing file; downloading keeps the complete torrent.
+   The stream cache can be set from 64 MB to 4 GB.
 4. In **Downloads**, watch peers and pieces, pause or resume, open the folder, or
    remove the download and optionally its files.
 5. Press **⌘/Ctrl R** to scrape again, or let Torre do it at launch and every
-   twenty minutes.
+   twenty minutes. The default list order is **Recently uploaded**; choose
+   **Recently scraped** in the top bar if you want the newest index entries.
 
 ### Playback modes
 
@@ -146,6 +153,9 @@ go tool mygo build -platform darwin/universal
 - Torre does not host, seed or index anything itself. It reads public uploader
   pages and joins the BitTorrent swarm. Use it only for media you have the
   right to access where you live.
+- Streaming uses RAM, not the media folder. The default stream cache is 512 MB
+  and is configurable in Settings; downloads are the only path that writes
+  media to disk.
 - Subtitles are not rendered by the in-app player yet; use VLC with the copied
   stream URL when you need them.
 - HEVC and AV1 playback depend on the system's decoders and FFmpeg. Auto mode

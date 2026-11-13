@@ -154,6 +154,7 @@ func (a *app) shortcutsModal(c *ui.Context, p palette) {
 				{"Space / K", "Play or pause in the player"},
 				{"← / →", "Seek 10 seconds"},
 				{"M", "Mute or unmute"},
+				{"1.0× → 1.5× → 2.0×", "Cycle playback speed in the player bar"},
 				{"F", "Full screen"},
 				{"Esc", "Leave full screen, or stop the player"},
 			} {

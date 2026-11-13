@@ -159,6 +159,7 @@ func (s *Scraper) ScrapeUser(ctx context.Context, source Source, pages int, emit
 func (s *Scraper) pageURL(source Source, page int) string {
 	base := strings.TrimRight(s.BaseURL, "/")
 	user := url.PathEscape(source.User)
+	// 3 is the site's "uploaded" sort, newest first; 0 is descending.
 	return fmt.Sprintf("%s/user/%s/%d/3/0", base, user, page)
 }
 

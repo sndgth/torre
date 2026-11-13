@@ -422,8 +422,12 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Torrent, error) {
 		args = append(args, f.MinSeeders)
 	}
 	where = append(where, `hidden=0`)
-	order := "last_scraped DESC, seeders DESC"
+	// The library opens on the newest uploads. "recent" is the scrape
+	// order, kept for the moment a user chooses it.
+	order := "uploaded_at DESC, last_scraped DESC"
 	switch f.Sort {
+	case "recent":
+		order = "last_scraped DESC, seeders DESC"
 	case "uploaded":
 		order = "uploaded_at DESC, last_scraped DESC"
 	case "seeders":

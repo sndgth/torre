@@ -42,6 +42,7 @@ type app struct {
 	scrapePages    int
 	seed           bool
 	maxConns       int
+	streamCacheMB  int
 	confirmRemove  bool
 	resumePlayback bool
 
@@ -98,6 +99,7 @@ type app struct {
 	playURL       string
 	playModeUsed  stream.Mode
 	playerVolume  float64
+	playerRate    float64
 	playerMuted   bool
 	playerSeek    float64
 	seeking       bool
@@ -123,6 +125,7 @@ type app struct {
 	editAuto        bool
 	editSeed        bool
 	editConns       int
+	editStreamCache int
 	editPlayback    string
 	editAppearance  string
 	editConfirm     bool
@@ -140,10 +143,11 @@ func newApp() *app {
 	return &app{
 		page:             "dashboard",
 		kindFilter:       "",
-		sortBy:           "recent",
+		sortBy:           "uploaded",
 		selectedIndex:    -1,
 		selectedHash:     "",
 		playerVolume:     1,
+		playerRate:       1,
 		downloadStatuses: map[string]torrents.Status{},
 		downloadPeers:    map[string][]torrents.Peer{},
 	}
@@ -272,6 +276,8 @@ func (a *app) loadSettings() {
 	if a.maxConns < 10 {
 		a.maxConns = 10
 	}
+	a.streamCacheMB = a.store.GetInt(ctx, "stream_cache_mb", 512)
+	a.streamCacheMB = max(64, min(4096, a.streamCacheMB))
 	a.confirmRemove = a.store.GetBool(ctx, "confirm_remove", true)
 	a.resumePlayback = a.store.GetBool(ctx, "resume_playback", true)
 	a.editDownloadDir = a.downloadDir
@@ -280,6 +286,7 @@ func (a *app) loadSettings() {
 	a.editAuto = a.autoScrape
 	a.editSeed = a.seed
 	a.editConns = a.maxConns
+	a.editStreamCache = a.streamCacheMB
 	a.editPlayback = playbackLabel(a.playbackMode)
 	a.editAppearance = a.appearance
 	a.editConfirm = a.confirmRemove

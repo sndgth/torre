@@ -154,7 +154,7 @@ func (a *app) torrentList(c *ui.Context, p palette) {
 				ui.Text(c, "TYPE").FontSize(9.5).Bold().LetterSpacing(1).TextColor(p.faint).Width(64)
 				ui.Text(c, "SIZE").FontSize(9.5).Bold().LetterSpacing(1).TextColor(p.faint).Width(76).TextAlign(ui.End)
 				ui.Text(c, "HEALTH").FontSize(9.5).Bold().LetterSpacing(1).TextColor(p.faint).Width(90).TextAlign(ui.End)
-				ui.Text(c, "ADDED").FontSize(9.5).Bold().LetterSpacing(1).TextColor(p.faint).Width(68).TextAlign(ui.End)
+				ui.Text(c, "UPLOADED").FontSize(9.5).Bold().LetterSpacing(1).TextColor(p.faint).Width(68).TextAlign(ui.End)
 				ui.Box(c).Width(96)
 			}
 		})
@@ -221,7 +221,7 @@ func (a *app) torrentRow(c *ui.Context, p palette, i int) {
 					ui.Text(c, fmt.Sprint(t.Seeders)).FontSize(11).Bold().TextColor(healthColor(p, t.Seeders))
 					ui.Text(c, "· "+fmt.Sprint(t.Leechers)).FontSize(10.5).TextColor(p.faint)
 				})
-				ui.Text(c, agoShort(t.LastScraped)).FontSize(10.5).TextColor(p.faint).Width(68).TextAlign(ui.End)
+				ui.Text(c, agoShort(t.UploadedAt)).FontSize(10.5).TextColor(p.faint).Width(68).TextAlign(ui.End)
 			}
 			ui.Row(c).Gap(2).Shrink(0).Children(func() {
 				if b := iconButton(c, p, "row-play-"+t.InfoHash, "play", "Play "+t.Title); b.Clicked() {
