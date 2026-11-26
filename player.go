@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 
@@ -45,6 +46,8 @@ func (a *app) playRelease(t store.Torrent) {
 	a.playStarted = time.Now()
 	a.resumeApplied = false
 	a.playResumeTo = 0
+	a.playerChromeAt = time.Time{}
+	a.playerPointerKnown = false
 	if a.resumePlayback {
 		a.playResumeTo = t.PlayPosition
 	}
@@ -127,7 +130,7 @@ func (a *app) playRelease(t store.Torrent) {
 			a.playWarning = warning
 			a.playLoading = ""
 			a.playModeUsed = chosen
-			p.SetVolume(a.playerVolume).SetMuted(a.playerMuted).SetRate(a.playerRate)
+			p.SetVolume(a.playerVolume).SetMuted(a.playerMuted)
 			if a.playResumeTo > 3 {
 				p.Seek(time.Duration(a.playResumeTo * float64(time.Second)))
 				a.resumeApplied = true
@@ -177,18 +180,102 @@ func (a *app) playerPage(c *ui.Context, p palette, full bool) {
 	pl := a.player
 	ui.Box(c).Fill().Background(ui.Hex("#000000")).Children(func() {
 		ui.Video(c, pl).Fill().Fit(ui.Contain).Label(a.playTorrent.Title)
+		chrome := true
+		if full {
+			chrome = a.playerChrome(c, pl)
+		}
 		if !pl.Ready() || pl.Buffering() {
 			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Gap(10).Children(func() {
 				ui.Spinner(c).FontSize(28).TextColor(p.accent2)
 				ui.Text(c, "Buffering…").FontSize(12).TextColor(ui.Hex("#d0d0d8"))
 			})
 		}
-		if !full {
-			a.playerTopBar(c, p)
+		if chrome {
+			if !full {
+				a.playerTopBar(c, p)
+			}
+			a.playerControls(c, p, full)
 		}
-		a.playerControls(c, p, full)
 	})
 }
+
+// playerChromeHideDelay is how long the full screen controls stay up after
+// the pointer last moved, once the video plays.
+const playerChromeHideDelay = 3 * time.Second
+
+// playerChrome reports whether the full screen controls show, and tracks
+// the pointer that brings them back. Over the video, a click shows the
+// controls when they are hidden and otherwise pauses or plays the video.
+func (a *app) playerChrome(c *ui.Context, pl *ui.VideoPlayer) bool {
+	track := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+	x, y, over := track.PointerPosition()
+	if over {
+		if !a.playerPointerKnown || shifted(x-a.playerPointerX) || shifted(y-a.playerPointerY) {
+			a.showPlayerChrome()
+		}
+		a.playerPointerX, a.playerPointerY, a.playerPointerKnown = x, y, true
+	} else {
+		a.playerPointerKnown = false
+	}
+	visible := a.playerChromeVisible(pl)
+	track.Cursor(map[bool]ui.Cursor{true: ui.CursorDefault, false: ui.CursorNone}[visible])
+	if track.Clicked() {
+		if !visible {
+			a.showPlayerChrome()
+		} else if pl.Playing() {
+			pl.Pause()
+		} else {
+			pl.Play()
+		}
+		a.showPlayerChrome()
+	}
+	return visible
+}
+
+// playerChromeVisible reports whether the full screen controls show: while
+// the video loads, buffers, pauses or a dialog is open, and for a moment
+// after the pointer moved while it plays.
+func (a *app) playerChromeVisible(pl *ui.VideoPlayer) bool {
+	if a.modeOpen || !pl.Ready() || pl.Buffering() || !pl.Playing() {
+		a.playerChromeAt = time.Time{}
+		return true
+	}
+	if a.playerChromeAt.IsZero() {
+		a.playerChromeAt = time.Now().Add(playerChromeHideDelay)
+	}
+	return time.Now().Before(a.playerChromeAt)
+}
+
+// showPlayerChrome brings the full screen controls back and keeps them up
+// for a moment.
+func (a *app) showPlayerChrome() {
+	a.playerChromeAt = time.Now().Add(playerChromeHideDelay)
+}
+
+// updateKeepAwake keeps the display and the computer awake while a video
+// plays in full screen, and lets them sleep again otherwise.
+func (a *app) updateKeepAwake() {
+	want := a.page == "player" && a.playerFS && a.player != nil && a.player.Playing()
+	if !want {
+		a.releaseKeepAwake()
+		return
+	}
+	if a.keepAwake == nil {
+		a.keepAwake = mygo.Power.KeepAwake("Playing a video in Torre", true)
+	}
+}
+
+// releaseKeepAwake lets the display sleep again.
+func (a *app) releaseKeepAwake() {
+	if a.keepAwake != nil {
+		a.keepAwake()
+		a.keepAwake = nil
+	}
+}
+
+// shifted reports whether a pointer moved more than a pixel, rather than
+// jittered in place.
+func shifted(d float32) bool { return d > 1 || d < -1 }
 
 // playerKeys handles the player's keyboard shortcuts.
 func (a *app) playerKeys(c *ui.Context) {
@@ -201,22 +288,37 @@ func (a *app) playerKeys(c *ui.Context) {
 		} else {
 			a.player.Play()
 		}
+		a.showPlayerChrome()
 	}
 	c.OnWindowShortcut(0, ui.KeySpace, toggle)
 	c.OnWindowShortcut(0, ui.KeyK, toggle)
-	c.OnWindowShortcut(0, ui.KeyM, func() { a.setMuted(!a.playerMuted) })
-	c.OnWindowShortcut(0, ui.KeyF, func() { a.win.ToggleFullScreen() })
-	c.OnWindowShortcut(0, ui.KeyLeft, func() { a.seekBy(-10) })
-	c.OnWindowShortcut(0, ui.KeyRight, func() { a.seekBy(10) })
+	c.OnWindowShortcut(0, ui.KeyM, func() {
+		a.setMuted(!a.playerMuted)
+		a.showPlayerChrome()
+	})
+	c.OnWindowShortcut(0, ui.KeyF, func() {
+		a.win.ToggleFullScreen()
+		a.showPlayerChrome()
+	})
+	c.OnWindowShortcut(0, ui.KeyLeft, func() {
+		a.seekBy(-playerSeekStep)
+		a.showPlayerChrome()
+	})
+	c.OnWindowShortcut(0, ui.KeyRight, func() {
+		a.seekBy(playerSeekStep)
+		a.showPlayerChrome()
+	})
 	c.OnWindowShortcut(0, ui.KeyEscape, func() {
 		if a.win.IsFullScreen() {
 			a.win.SetFullScreen(false)
 		} else {
-			a.stopPlayer()
-			a.goTo("dashboard")
+			a.requestPlayerBack()
 		}
 	})
 }
+
+// playerSeekStep is how far the rewind and fast forward controls jump.
+const playerSeekStep = 15
 
 func (a *app) seekBy(seconds float64) {
 	if a.player == nil {
@@ -244,8 +346,7 @@ func (a *app) playerTopBar(c *ui.Context, p palette) {
 		AlignItems(ui.Center).Radius(13).Background(ui.RGBA(8, 8, 12, 0.72)).Border(1, ui.RGBA(255, 255, 255, 0.08)).
 		Children(func() {
 			if b := darkIcon(c, "player-back", "arrow-left", "Back"); b.Clicked() {
-				a.stopPlayer()
-				a.goTo("dashboard")
+				a.requestPlayerBack()
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 				ui.Text(c, a.playTorrent.Title).FontSize(13).Bold().TextColor(ui.Hex("#f4f4f7")).SingleLine()
@@ -266,9 +367,6 @@ func (a *app) playerTopBar(c *ui.Context, p palette) {
 				}
 				ui.Text(c, strings.Join(meta, " · ")).FontSize(10).TextColor(ui.Hex("#a8a8b4")).SingleLine()
 			})
-			if a.playerRate != 1 {
-				pill(c, fmt.Sprintf("%.1f×", a.playerRate), p.accent2, p.accent2.Alpha(0.18))
-			}
 			mode := "Direct"
 			switch a.playModeUsed {
 			case stream.Remux:
@@ -301,7 +399,15 @@ func (a *app) playerControls(c *ui.Context, p palette, full bool) {
 	// rather than pinned to its end.
 	sliderMax := max(dur, pos+1, 1)
 	bottom := float32(16)
-	ui.Column(c).Absolute().Left(16).Right(16).Bottom(bottom).Padding(10, 14).Radius(14).
+	panel := ui.Column(c).Absolute().Left(16).Right(16).Bottom(bottom)
+	if full {
+		// The pointer resting on the controls keeps them up, rather than
+		// letting them vanish under it.
+		if _, _, over := panel.PointerPosition(); over {
+			a.showPlayerChrome()
+		}
+	}
+	panel.Padding(10, 14).Radius(14).
 		Background(ui.RGBA(8, 8, 12, 0.86)).Border(1, ui.RGBA(255, 255, 255, 0.09)).
 		Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.35)).Gap(6).Children(func() {
 		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
@@ -316,8 +422,8 @@ func (a *app) playerControls(c *ui.Context, p palette, full bool) {
 			ui.Text(c, clock(pl.Duration().Seconds())).FontSize(10.5).TextColor(ui.Hex("#b8b8c4")).FontFeatures("tnum").Width(44)
 		})
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			if b := darkIcon(c, "player-rewind", "skip-back", "Back 10 seconds"); b.Clicked() {
-				a.seekBy(-10)
+			if b := darkIcon(c, "player-rewind", "skip-back", fmt.Sprintf("Rewind %d seconds", playerSeekStep)); b.Clicked() {
+				a.seekBy(-playerSeekStep)
 			}
 			if b := darkIcon(c, "player-play", playPauseIcon(pl.Playing()), playPauseLabel(pl.Playing())); b.Clicked() {
 				if pl.Playing() {
@@ -326,8 +432,8 @@ func (a *app) playerControls(c *ui.Context, p palette, full bool) {
 					pl.Play()
 				}
 			}
-			if b := darkIcon(c, "player-forward", "skip-forward", "Forward 10 seconds"); b.Clicked() {
-				a.seekBy(10)
+			if b := darkIcon(c, "player-forward", "skip-forward", fmt.Sprintf("Fast forward %d seconds", playerSeekStep)); b.Clicked() {
+				a.seekBy(playerSeekStep)
 			}
 			// Volume.
 			ui.Icon(c, icons[volumeIcon(a.playerMuted, a.playerVolume)]).FontSize(15).TextColor(ui.Hex("#c8c8d2"))
@@ -350,9 +456,6 @@ func (a *app) playerControls(c *ui.Context, p palette, full bool) {
 			}
 			if len(stats) > 0 {
 				ui.Text(c, strings.Join(stats, " · ")).FontSize(10).TextColor(ui.Hex("#8f8f9d")).SingleLine()
-			}
-			if b := rateButton(c, a.playerRate); b.Clicked() {
-				a.cycleRate()
 			}
 			if b := darkIcon(c, "player-mode", "settings", "Playback mode"); b.Clicked() {
 				a.modeOpen = true
@@ -397,38 +500,6 @@ func (a *app) playerControls(c *ui.Context, p palette, full bool) {
 			})
 		}
 	})
-}
-
-// rateButton cycles the player's speed: 1.0x, 1.5x, 2.0x.
-func rateButton(c *ui.Context, rate float64) ui.Element {
-	label := fmt.Sprintf("%.1f×", rate)
-	b := ui.ButtonBase(c.Key("player-rate")).Width(48).Height(30).Radius(8).Label("Playback speed " + label).
-		Tooltip("Playback speed").Cursor(ui.CursorPointer)
-	if b.Hovered() {
-		b.Background(ui.RGBA(255, 255, 255, 0.10))
-	}
-	if b.Pressed() {
-		b.Background(ui.RGBA(255, 255, 255, 0.16))
-	}
-	b.Children(func() {
-		ui.Text(c, label).FontSize(10.5).Bold().TextColor(ui.Hex("#f0f0f5")).FontFeatures("tnum")
-	})
-	return b
-}
-
-// cycleRate moves through the three speeds the player offers.
-func (a *app) cycleRate() {
-	switch a.playerRate {
-	case 1:
-		a.playerRate = 1.5
-	case 1.5:
-		a.playerRate = 2
-	default:
-		a.playerRate = 1
-	}
-	if a.player != nil {
-		a.player.SetRate(a.playerRate)
-	}
 }
 
 func playPauseIcon(playing bool) string {
@@ -509,6 +580,17 @@ func (a *app) playTorrentNow() {
 	a.playRelease(t)
 }
 
+// requestPlayerBack asks the next frame to close the player and show the
+// player's empty page. The Back button's handler runs while the top bar is
+// still building the same frame, so it cannot stop the player immediately:
+// the rest of the top bar would read the torrent it just cleared.
+func (a *app) requestPlayerBack() {
+	a.playerBackPending = true
+	if a.win != nil {
+		a.win.Update(func() {})
+	}
+}
+
 // stopPlayer closes the player and remembers the position.
 func (a *app) stopPlayer() {
 	a.savePlayback()
@@ -530,6 +612,8 @@ func (a *app) stopPlayer() {
 	a.playWarning = ""
 	a.playLoading = ""
 	a.playURL = ""
+	a.playerChromeAt = time.Time{}
+	a.playerPointerKnown = false
 }
 
 // playerEmpty is the player before anything plays.

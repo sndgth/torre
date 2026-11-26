@@ -32,6 +32,8 @@ func (a *app) sidebar(c *ui.Context, p palette, bar ui.TitleBar) {
 				ui.Text(c, "LIBRARY").FontSize(9.5).Bold().LetterSpacing(1.4).TextColor(p.faint).Padding(0, 10, 6, 10)
 				a.navEntry(c, p, "dashboard", "Dashboard", "home", "")
 				a.navEntry(c, p, "search", "Search", "search", "")
+				a.navEntry(c, p, "stream", "Stream", "zap", "")
+				a.navEntry(c, p, "sources", "Sources", "users", "")
 				a.navEntry(c, p, "downloads", "Downloads", "download", countBadge(a.stats.Downloads))
 				a.navEntry(c, p, "player", "Player", "play", "")
 				a.navEntry(c, p, "watchlist", "Watchlist", "heart", countBadge(a.stats.Watchlisted))
@@ -58,7 +60,7 @@ func (a *app) sidebar(c *ui.Context, p palette, bar ui.TitleBar) {
 
 // navEntry is one page in the sidebar.
 func (a *app) navEntry(c *ui.Context, p palette, id, label, icon, badge string) {
-	current := a.page == id || (id == "dashboard" && a.page == "sources")
+	current := a.page == id
 	b := ui.ButtonBase(c.Key("nav-"+id)).Height(38).Padding(0, 10).Radius(11).Gap(12).
 		Justify(ui.Start).Label(label).Cursor(ui.CursorPointer)
 	switch {
@@ -129,8 +131,8 @@ func (a *app) sourceEntries(c *ui.Context, p palette) {
 			if m.Item("Scrape this uploader").Chosen() {
 				a.startScrapeSource(src)
 			}
-			if m.Item("Open on The Pirate Bay").Chosen() {
-				openExternal("https://piratebay.party/user/" + src.User + "/")
+			if m.Item("Open source page").Chosen() {
+				openExternal(sourcePageURL(src.Aggregator()))
 			}
 		})
 		if clicked {

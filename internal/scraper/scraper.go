@@ -1,4 +1,5 @@
-// Package scraper reads the torrents a Pirate Bay uploader published.
+// Package scraper reads the torrents an uploader published, and the films
+// and series an RSS, Atom or magnet page lists.
 package scraper
 
 import (
@@ -25,11 +26,44 @@ const DefaultBaseURL = "https://piratebay.party"
 // DefaultUserAgent identifies the app politely.
 const DefaultUserAgent = "Torre/0.1 (desktop torrent player)"
 
-// Source is an uploader whose torrents the app follows.
+// Source kinds. A source with no kind is a Pirate Bay uploader.
+const (
+	KindPirateBay = "piratebay"
+	KindRSS       = "rss"
+	KindMagnet    = "magnet"
+	KindExtTo     = "extto"
+)
+
+// Source is an uploader or feed whose torrents the app follows.
 type Source struct {
-	ID    string `json:"id"`
-	User  string `json:"user"`
-	Label string `json:"label"`
+	ID      string `json:"id"`
+	Kind    string `json:"kind,omitempty"`
+	User    string `json:"user,omitempty"`
+	Label   string `json:"label"`
+	BaseURL string `json:"baseUrl,omitempty"`
+	URL     string `json:"url,omitempty"`
+}
+
+// KindName returns the source's kind, treating the empty kind as the
+// Pirate Bay uploader it was before kinds existed.
+func (s Source) KindName() string {
+	switch kind := strings.ToLower(strings.TrimSpace(s.Kind)); kind {
+	case KindRSS, "atom", "feed":
+		return KindRSS
+	case KindMagnet, "html", "links":
+		return KindMagnet
+	case KindExtTo, "ext", "exttorrent", "extratorrent":
+		return KindExtTo
+	}
+	return KindPirateBay
+}
+
+// PagesFor returns how many pages a scrape asks of this source.
+func (s Source) PagesFor(pages int) int {
+	if s.KindName() != KindPirateBay {
+		return 1
+	}
+	return max(pages, 1)
 }
 
 // DefaultSources are the uploaders Torre follows out of the box.
@@ -38,6 +72,12 @@ var DefaultSources = []Source{
 	{ID: "donk0013", User: "Donk0013", Label: "Donk0013"},
 	{ID: "cybotage", User: "Cybotage", Label: "Cybotage"},
 	{ID: "bone", User: ".BONE.", Label: ".BONE."},
+	{
+		ID:    "extto-uindex",
+		Kind:  KindExtTo,
+		Label: "UIndex (ext.to)",
+		URL:   "https://extto.org/browse/?filter=u=uindex&user_nick=uindex&with_adult=1",
+	},
 }
 
 // Torrent is one row of an uploader's page.
@@ -96,6 +136,9 @@ func New() *Scraper {
 // and calls emit for each torrent. It is polite: one request at a time,
 // Delay apart, and it stops on the first page without rows.
 func (s *Scraper) ScrapeUser(ctx context.Context, source Source, pages int, emit func(Torrent) error) (Stats, error) {
+	if source.KindName() != KindPirateBay {
+		return s.scrapeLinkSource(ctx, source, emit)
+	}
 	stats := Stats{Source: source}
 	if pages <= 0 {
 		pages = 1
@@ -142,6 +185,11 @@ func (s *Scraper) ScrapeUser(ctx context.Context, source Source, pages int, emit
 				continue
 			}
 			seen[key] = true
+			// Uploaders are followed for films and series, even when they
+			// also publish audiobooks or games.
+			if !keepRelease(t.Name, t.Category, t.Info) {
+				continue
+			}
 			stats.Found++
 			if err := emit(t); err != nil {
 				return stats, err
@@ -157,7 +205,10 @@ func (s *Scraper) ScrapeUser(ctx context.Context, source Source, pages int, emit
 
 // pageURL is an uploader's page, newest first.
 func (s *Scraper) pageURL(source Source, page int) string {
-	base := strings.TrimRight(s.BaseURL, "/")
+	base := strings.TrimRight(source.BaseURL, "/")
+	if base == "" {
+		base = strings.TrimRight(s.BaseURL, "/")
+	}
 	user := url.PathEscape(source.User)
 	// 3 is the site's "uploaded" sort, newest first; 0 is descending.
 	return fmt.Sprintf("%s/user/%s/%d/3/0", base, user, page)

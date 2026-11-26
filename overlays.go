@@ -36,21 +36,27 @@ func (a *app) addMagnetModal(c *ui.Context, p palette) {
 					ui.Icon(c, icons["magnet"]).FontSize(18).TextColor(p.accent2)
 				})
 				ui.Column(c).Gap(1).Children(func() {
-					ui.Text(c, "Add a magnet link").FontSize(17).Bold().TextColor(p.text)
-					ui.Text(c, "Torre fetches its metadata and shows it in Downloads.").FontSize(11).TextColor(p.muted)
+					ui.Text(c, "Open a torrent").FontSize(17).Bold().TextColor(p.text)
+					ui.Text(c, "Paste a magnet link or an info hash. Torre fetches its metadata from the swarm.").FontSize(11).TextColor(p.muted).Wrap()
 				})
 			})
-			ui.TextArea(c, &a.addMagnet).Height(104).Label("Magnet link").Placeholder("magnet:?xt=urn:btih:…")
+			ui.TextInput(c.Key("add-hash"), &a.addHash).Label("Info hash").Placeholder("40-character hex or 32-character base32")
+			ui.TextArea(c.Key("add-magnet"), &a.addMagnet).Height(88).Label("Magnet link").Placeholder("magnet:?xt=urn:btih:…")
 			if a.addError != "" {
 				ui.Text(c, a.addError).FontSize(10.5).TextColor(p.danger).Wrap()
 			}
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 				if b := textButton(c, p, "add-cancel", "x", "Cancel"); b.Clicked() {
 					a.addOpen = false
+					a.addHash = ""
+					a.addMagnet = ""
 					a.addError = ""
 				}
-				if b := accentButton(c, p, "add-confirm", "download", "Add and download"); b.Clicked() {
+				if b := textButton(c, p, "add-confirm", "download", "Add and download"); b.Clicked() {
 					a.addMagnetURL(a.addMagnet)
+				}
+				if b := accentButton(c, p, "add-stream", "play", "Stream now"); b.Clicked() {
+					a.streamAddedLink()
 				}
 			})
 		})
@@ -117,7 +123,7 @@ func (a *app) aboutModal(c *ui.Context, p palette) {
 			ui.Text(c, "Torre follows the uploaders you choose, keeps their releases in a local library, and plays them with a full BitTorrent client and the system's video player. Nothing about you leaves this computer.").
 				FontSize(12).TextColor(p.muted).Wrap()
 			for _, line := range []string{
-				"Scrapes The Pirate Bay uploader pages into SQLite",
+				"Scrapes Pirate Bay uploaders and film/TV feeds into SQLite",
 				"Streams over a local HTTP server with byte ranges",
 				"Remuxes MKV and converts HEVC with FFmpeg when available",
 				"Shows seeders, peers, pieces and files while downloading",
@@ -147,14 +153,13 @@ func (a *app) shortcutsModal(c *ui.Context, p palette) {
 			Shadow(0, 24, 60, 0, ui.RGBA(0, 0, 0, 0.45)).Gap(12).Children(func() {
 			ui.Text(c, "Keyboard shortcuts").FontSize(17).Bold().TextColor(p.text)
 			for _, row := range [][2]string{
-				{"⌘/Ctrl 1 – 5", "Dashboard, Search, Downloads, Player, Watchlist"},
+				{"⌘/Ctrl 1 – 7", "Dashboard, Search, Downloads, Player, Watchlist, Stream, Sources"},
 				{"⌘/Ctrl R", "Scrape uploaders"},
-				{"⌘/Ctrl N", "Add a magnet link"},
+				{"⌘/Ctrl N", "Open a torrent from a magnet link or info hash"},
 				{"⌘/Ctrl F", "Search the library"},
 				{"Space / K", "Play or pause in the player"},
-				{"← / →", "Seek 10 seconds"},
+				{"← / →", "Rewind or fast forward 15 seconds"},
 				{"M", "Mute or unmute"},
-				{"1.0× → 1.5× → 2.0×", "Cycle playback speed in the player bar"},
 				{"F", "Full screen"},
 				{"Esc", "Leave full screen, or stop the player"},
 			} {

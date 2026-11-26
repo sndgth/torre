@@ -80,7 +80,7 @@ func (a *app) topbar(c *ui.Context, p palette, bar ui.TitleBar) {
 					a.startScrape()
 				}
 			}
-			if b := iconButton(c, p, "top-add", "plus", "Add magnet link"); b.Clicked() {
+			if b := iconButton(c, p, "top-add", "plus", "Open a torrent link"); b.Clicked() {
 				a.addOpen = true
 				a.addError = ""
 			}
@@ -88,7 +88,7 @@ func (a *app) topbar(c *ui.Context, p palette, bar ui.TitleBar) {
 			if b := textButton(c, p, "top-folder", "folder", "Download folder"); b.Clicked() {
 				_ = openPath(a.downloadDir)
 			}
-			if b := accentButton(c, p, "top-add", "plus", "Add magnet"); b.Clicked() {
+			if b := accentButton(c, p, "top-add", "plus", "Open torrent"); b.Clicked() {
 				a.addOpen = true
 				a.addError = ""
 			}
@@ -113,6 +113,10 @@ func (a *app) pageTitle() (string, string) {
 		return "Dashboard", fmt.Sprintf("%s %s · %s %s · %s %s", count(a.stats.Total), plural(a.stats.Total, "release", "releases"), count(a.stats.Shows), plural(a.stats.Shows, "show", "shows"), count(a.stats.Movies), plural(a.stats.Movies, "film", "films"))
 	case "search":
 		return "Search", "Find a title, group, quality or uploader"
+	case "stream":
+		return "Stream", "Play a torrent from an info hash or magnet link"
+	case "sources":
+		return "Sources", "Uploaders and feeds from any site"
 	case "watchlist":
 		return "Watchlist", fmt.Sprintf("%s saved", count(a.stats.Watchlisted))
 	case "downloads":

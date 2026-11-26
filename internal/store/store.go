@@ -249,28 +249,46 @@ func (s *Store) migrate(ctx context.Context) error {
 		}
 	}
 	// Columns added after the first release.
-	cols := []struct{ name, def string }{
+	torrentCols := []struct{ name, def string }{
 		{"episode2", "INTEGER NOT NULL DEFAULT 0"},
 		{"meta_at", "INTEGER NOT NULL DEFAULT 0"},
 	}
-	for _, c := range cols {
+	for _, c := range torrentCols {
 		_, _ = s.db.Execute(ctx, "ALTER TABLE torrents ADD COLUMN "+c.name+" "+c.def)
 	}
-	for _, src := range scraper.DefaultSources {
-		_, err := s.db.Execute(ctx, `INSERT OR IGNORE INTO sources(id,user,label,enabled) VALUES(?,?,?,1)`,
-			src.ID, src.User, src.Label)
-		if err != nil {
+	sourceCols := []struct{ name, def string }{
+		{"kind", "TEXT NOT NULL DEFAULT '" + scraper.KindPirateBay + "'"},
+		{"base_url", "TEXT NOT NULL DEFAULT ''"},
+		{"url", "TEXT NOT NULL DEFAULT ''"},
+	}
+	for _, c := range sourceCols {
+		_, _ = s.db.Execute(ctx, "ALTER TABLE sources ADD COLUMN "+c.name+" "+c.def)
+	}
+	// Seed the shipped sources once. A source the user later removes stays
+	// removed instead of coming back on every launch.
+	if s.GetSetting(ctx, "default_sources_seeded", "") == "" {
+		for _, src := range scraper.DefaultSources {
+			_, err := s.db.Execute(ctx, `INSERT OR IGNORE INTO sources(id,kind,user,label,base_url,url,enabled) VALUES(?,?,?,?,?,?,1)`,
+				src.ID, src.KindName(), src.User, src.Label, src.BaseURL, src.URL)
+			if err != nil {
+				return err
+			}
+		}
+		if err := s.SetSetting(ctx, "default_sources_seeded", "1"); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// Source is an uploader the app follows, with its last scrape.
+// Source is an uploader or feed the app follows, with its last scrape.
 type Source struct {
 	ID         string
+	Kind       string
 	User       string
 	Label      string
+	BaseURL    string
+	URL        string
 	Enabled    bool
 	LastScrape time.Time
 	LastError  string
@@ -280,15 +298,20 @@ type Source struct {
 
 // Sources returns all sources.
 func (s *Store) Sources(ctx context.Context) ([]Source, error) {
-	rows, err := s.db.Query(ctx, `SELECT id,user,label,enabled,last_scrape,last_error,last_found,pages FROM sources ORDER BY rowid`)
+	rows, err := s.db.Query(ctx, `SELECT id,kind,user,label,base_url,url,enabled,last_scrape,last_error,last_found,pages FROM sources ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Source, 0, len(rows.Values))
 	for _, v := range rows.Values {
+		kind := str(v[1])
+		if kind == "" {
+			kind = scraper.KindPirateBay
+		}
 		out = append(out, Source{
-			ID: str(v[0]), User: str(v[1]), Label: str(v[2]), Enabled: i64(v[3]) != 0,
-			LastScrape: unix(v[4]), LastError: str(v[5]), LastFound: int(i64(v[6])), Pages: int(i64(v[7])),
+			ID: str(v[0]), Kind: kind, User: str(v[2]), Label: str(v[3]),
+			BaseURL: str(v[4]), URL: str(v[5]), Enabled: i64(v[6]) != 0,
+			LastScrape: unix(v[7]), LastError: str(v[8]), LastFound: int(i64(v[9])), Pages: int(i64(v[10])),
 		})
 	}
 	return out, nil
@@ -296,22 +319,36 @@ func (s *Store) Sources(ctx context.Context) ([]Source, error) {
 
 // Aggregator is a scraper source in the store's terms.
 func (s Source) Aggregator() scraper.Source {
-	return scraper.Source{ID: s.ID, User: s.User, Label: s.Label}
+	kind := s.Kind
+	if kind == "" {
+		kind = scraper.KindPirateBay
+	}
+	return scraper.Source{ID: s.ID, Kind: kind, User: s.User, Label: s.Label, BaseURL: s.BaseURL, URL: s.URL}
 }
 
-// SaveSources replaces the source list, keeping their chrome.
+// SaveSource adds or updates one source.
+func (s *Store) SaveSource(ctx context.Context, src scraper.Source) error {
+	kind := src.KindName()
+	_, err := s.db.Execute(ctx, `INSERT INTO sources(id,kind,user,label,base_url,url,enabled) VALUES(?,?,?,?,?,?,1)
+		ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,user=excluded.user,label=excluded.label,base_url=excluded.base_url,url=excluded.url`,
+		src.ID, kind, src.User, src.Label, src.BaseURL, src.URL)
+	return err
+}
+
+// SaveSources adds or updates several sources.
 func (s *Store) SaveSources(ctx context.Context, sources []scraper.Source) error {
-	stmts := make([]sqlite.Statement, 0, len(sources))
 	for _, src := range sources {
-		stmts = append(stmts, sqlite.Statement{
-			SQL:  `INSERT INTO sources(id,user,label,enabled) VALUES(?,?,?,1) ON CONFLICT(id) DO UPDATE SET user=excluded.user,label=excluded.label`,
-			Args: []any{src.ID, src.User, src.Label},
-		})
-	}
-	if _, err := s.db.Transaction(ctx, stmts); err != nil {
-		return err
+		if err := s.SaveSource(ctx, src); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// DeleteSource removes a source from the list.
+func (s *Store) DeleteSource(ctx context.Context, id string) error {
+	_, err := s.db.Execute(ctx, `DELETE FROM sources WHERE id=?`, id)
+	return err
 }
 
 // SetSourceEnabled enables or disables a source.

@@ -35,6 +35,7 @@ type app struct {
 
 	// settings
 	appearance     string
+	accentTheme    string
 	downloadDir    string
 	ffmpeg         string
 	playbackMode   stream.Mode
@@ -99,7 +100,6 @@ type app struct {
 	playURL       string
 	playModeUsed  stream.Mode
 	playerVolume  float64
-	playerRate    float64
 	playerMuted   bool
 	playerSeek    float64
 	seeking       bool
@@ -107,11 +107,26 @@ type app struct {
 	lastPlaySave  time.Time
 	playerFS      bool
 	playerStopped bool
+	// playerBackPending asks the next frame to close the player and show
+	// the empty player page. The Back button cannot do it while the top
+	// bar is still reading the torrent it would clear.
+	playerBackPending bool
+
+	// player chrome (full screen controls) state
+	playerChromeAt     time.Time
+	playerPointerX     float32
+	playerPointerY     float32
+	playerPointerKnown bool
+	keepAwake          func()
 
 	// dialogs and settings editing
 	addOpen       bool
+	addHash       string
 	addMagnet     string
 	addError      string
+	streamHash    string
+	streamMagnet  string
+	streamError   string
 	removeOpen    bool
 	removeHash    string
 	removeData    bool
@@ -128,11 +143,19 @@ type app struct {
 	editStreamCache int
 	editPlayback    string
 	editAppearance  string
+	editAccent      string
 	editConfirm     bool
 	editResume      bool
 	editSaved       string
-	newSource       string
-	newSourceMsg    string
+
+	// source management
+	editSourceID  string
+	sourceKind    string
+	sourceLabel   string
+	sourceUser    string
+	sourceBaseURL string
+	sourceURL     string
+	sourceMsg     string
 
 	toast      string
 	toastUntil time.Time
@@ -147,7 +170,8 @@ func newApp() *app {
 		selectedIndex:    -1,
 		selectedHash:     "",
 		playerVolume:     1,
-		playerRate:       1,
+		playbackMode:     stream.Remux,
+		sourceKind:       scraper.KindPirateBay,
 		downloadStatuses: map[string]torrents.Status{},
 		downloadPeers:    map[string][]torrents.Peer{},
 	}
@@ -212,7 +236,7 @@ func (a *app) start() {
 		StateKey:        "main",
 		TitleBarStyle:   mygo.TitleBarHidden,
 		TitleBarHeight:  38,
-		BackgroundColor: "#08080c",
+		BackgroundColor: appearanceBackground(a.appearance),
 		Content:         ui.View(a.view),
 	})
 	a.setMenu()
@@ -234,6 +258,7 @@ func (a *app) start() {
 
 // shutdown stops the services in order.
 func (a *app) shutdown() {
+	a.releaseKeepAwake()
 	if a.scrapeCancel != nil {
 		a.scrapeCancel()
 	}
@@ -260,11 +285,12 @@ func (a *app) loadSettings() {
 		defDownloads = a.dataDir
 	}
 	a.appearance = a.store.GetSetting(ctx, "appearance", "dark")
+	a.accentTheme = accentPresetFor(a.store.GetSetting(ctx, "accent", "pink")).id
 	a.downloadDir = a.store.GetSetting(ctx, "download_dir", filepath.Join(defDownloads, "Torre"))
 	a.ffmpeg = a.store.GetSetting(ctx, "ffmpeg", "")
-	a.playbackMode = stream.Mode(a.store.GetSetting(ctx, "playback_mode", "auto"))
+	a.playbackMode = stream.Mode(a.store.GetSetting(ctx, "playback_mode", string(stream.Remux)))
 	if a.playbackMode == "" {
-		a.playbackMode = stream.Auto
+		a.playbackMode = stream.Remux
 	}
 	a.autoScrape = a.store.GetBool(ctx, "auto_scrape", true)
 	a.scrapePages = a.store.GetInt(ctx, "scrape_pages", 5)
@@ -289,6 +315,7 @@ func (a *app) loadSettings() {
 	a.editStreamCache = a.streamCacheMB
 	a.editPlayback = playbackLabel(a.playbackMode)
 	a.editAppearance = a.appearance
+	a.editAccent = a.accentTheme
 	a.editConfirm = a.confirmRemove
 	a.editResume = a.resumePlayback
 }
@@ -318,9 +345,11 @@ func (a *app) setMenu() {
 			{Label: "Downloads", Accelerator: "CmdOrCtrl+3", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.goTo("downloads") }) }},
 			{Label: "Player", Accelerator: "CmdOrCtrl+4", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.goTo("player") }) }},
 			{Label: "Watchlist", Accelerator: "CmdOrCtrl+5", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.goTo("watchlist") }) }},
+			{Label: "Stream a Link…", Accelerator: "CmdOrCtrl+6", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.goTo("stream") }) }},
+			{Label: "Sources & Uploaders…", Accelerator: "CmdOrCtrl+7", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.goTo("sources") }) }},
 			mygo.Separator(),
 			{Label: "Scrape Now", Accelerator: "CmdOrCtrl+R", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(a.startScrape) }},
-			{Label: "Add Magnet Link…", Accelerator: "CmdOrCtrl+N", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.addOpen = true }) }},
+			{Label: "Open Torrent Link…", Accelerator: "CmdOrCtrl+N", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.addOpen = true }) }},
 		}},
 		{Role: mygo.RoleViewMenu},
 		{Role: mygo.RoleWindowMenu},
@@ -363,7 +392,7 @@ func (a *app) reload() {
 	a.sourceCounts, _ = a.store.SourceCounts(ctx)
 	a.downloads, _ = a.store.Downloads(ctx)
 	switch a.page {
-	case "dashboard", "search", "watchlist", "sources":
+	case "dashboard", "search", "watchlist":
 		f := store.Filter{
 			Query:     a.query,
 			Kind:      a.kindFilter,
@@ -451,6 +480,7 @@ func (a *app) tick() {
 			a.savePlayback()
 		}
 	}
+	a.updateKeepAwake()
 	if a.toast != "" && time.Now().After(a.toastUntil) {
 		a.toast = ""
 	}

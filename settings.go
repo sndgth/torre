@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,8 +9,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-
-	"github.com/torre/app/internal/scraper"
 )
 
 // settingsPage is the app's preferences.
@@ -22,7 +19,7 @@ func (a *app) settingsPage(c *ui.Context, p palette) {
 				ui.Row(c).Children(func() {
 					ui.Column(c).Gap(2).Grow(1).Children(func() {
 						ui.Text(c, "Preferences").FontSize(21).Bold().TextColor(p.text)
-						ui.Text(c, "Changes apply when you press Save.").FontSize(11.5).TextColor(p.muted)
+						ui.Text(c, "Appearance changes immediately; the rest apply when you press Save.").FontSize(11.5).TextColor(p.muted)
 					})
 					if b := accentButton(c, p, "settings-save-top", "check", "Save changes"); b.Clicked() {
 						a.applySettings()
@@ -181,51 +178,82 @@ func (a *app) scrapeSettings(c *ui.Context, p palette) {
 			}
 		})
 		ui.Divider(c)
-		ui.Text(c, "UPLOADERS").FontSize(9.5).Bold().LetterSpacing(1.2).TextColor(p.faint)
-		for _, src := range a.sources {
-			src := src
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Padding(7, 0).Children(func() {
-				enabled := src.Enabled
-				if ui.Switch(c, &enabled).Changed() {
-					_ = a.store.SetSourceEnabled(context.Background(), src.ID, enabled)
-					a.reload()
-				}
-				ui.Column(c).Grow(1).Gap(1).Children(func() {
-					ui.Text(c, src.Label).FontSize(12).TextColor(p.text).SingleLine()
-					ui.Textf(c, "%s · %s releases · %s", src.User, count(a.sourceCounts[src.ID]), agoShort(src.LastScrape)).FontSize(10).TextColor(p.faint).SingleLine()
-				})
-				if src.LastError != "" {
-					ui.Icon(c, icons["alert"]).FontSize(13).TextColor(p.danger).Tooltip(src.LastError)
-				}
-				if b := iconButton(c, p, "source-open-"+src.ID, "external", "Open on The Pirate Bay"); b.Clicked() {
-					openExternal("https://piratebay.party/user/" + src.User + "/")
-				}
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Gap(2).Children(func() {
+				ui.Text(c, "UPLOADERS & FEEDS").FontSize(9.5).Bold().LetterSpacing(1.2).TextColor(p.faint)
+				ui.Textf(c, "%d sources · Pirate Bay mirrors, RSS and Atom feeds, magnet pages", len(a.sources)).FontSize(10.5).TextColor(p.muted)
 			})
-		}
-		ui.Row(c).Gap(8).Children(func() {
-			ui.TextInput(c, &a.newSource).Grow(1).Placeholder("Uploader username, as on The Pirate Bay").Label("Add uploader")
-			if b := textButton(c, p, "add-source", "plus", "Add uploader"); b.Clicked() {
-				a.addSource(a.newSource)
+			if b := textButton(c, p, "settings-sources", "users", "Manage sources"); b.Clicked() {
+				a.goTo("sources")
 			}
 		})
-		if a.newSourceMsg != "" {
-			ui.Text(c, a.newSourceMsg).FontSize(10.5).TextColor(p.warning)
-		}
 	})
 }
 
 func (a *app) appearanceSettings(c *ui.Context, p palette) {
-	settingsCard(c, p, "Appearance", "Torre follows the system, or stays dark for the cinema.", func() {
+	settingsCard(c, p, "Appearance", "Torre follows the system, or stays dark for the cinema. Pick an accent color to make it yours.", func() {
 		ui.Row(c).Gap(8).Children(func() {
 			for _, option := range []string{"system", "dark", "light"} {
 				option := option
 				label := strings.ToUpper(option[:1]) + option[1:]
 				if b := chip(c, p, "appearance-"+option, label, a.editAppearance == option); b.Clicked() {
-					a.editAppearance = option
+					a.setAppearance(option)
 				}
 			}
 		})
+		ui.Divider(c)
+		ui.Column(c).Gap(8).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "Accent color").FontSize(11.5).TextColor(p.text).Grow(1)
+				ui.Text(c, accentPresetFor(a.editAccent).label).FontSize(10.5).TextColor(p.muted)
+			})
+			ui.Row(c).Gap(8).Wrap().Children(func() {
+				for _, preset := range accentPresets {
+					preset := preset
+					if b := colorChip(c, p, "accent-"+preset.id, preset.label, preset.swatch(p.dark), a.editAccent == preset.id); b.Clicked() {
+						a.setAccent(preset.id)
+					}
+				}
+			})
+		})
 	})
+}
+
+// setAccent applies an accent color at once and saves it.
+func (a *app) setAccent(id string) {
+	preset := accentPresetFor(id)
+	a.editAccent = preset.id
+	a.accentTheme = preset.id
+	a.saveSetting("accent", preset.id)
+	if a.win != nil {
+		a.win.Update(func() {})
+	}
+	a.notify("Accent color: " + preset.label)
+}
+
+// setAppearance applies a theme at once, saves it, and keeps the native
+// window background in step with the palette.
+func (a *app) setAppearance(option string) {
+	switch option {
+	case "system", "dark", "light":
+	default:
+		option = "dark"
+	}
+	a.editAppearance = option
+	a.appearance = option
+	a.saveSetting("appearance", option)
+	if a.win != nil {
+		switch option {
+		case "light":
+			_ = a.win.SetBackgroundColor("#f4f4f7")
+		case "dark":
+			_ = a.win.SetBackgroundColor("#08080c")
+		default:
+			_ = a.win.SetBackgroundColor("light-dark(#f4f4f7, #08080c)")
+		}
+		a.win.Update(func() {})
+	}
+	a.notify("Appearance: " + strings.ToUpper(option[:1]) + option[1:])
 }
 
 func (a *app) dataSettings(c *ui.Context, p palette) {
@@ -268,6 +296,7 @@ func (a *app) applySettings() {
 		return
 	}
 	a.appearance = a.editAppearance
+	a.accentTheme = accentPresetFor(a.editAccent).id
 	a.downloadDir = strings.TrimSpace(a.editDownloadDir)
 	a.ffmpeg = strings.TrimSpace(a.editFfmpeg)
 	a.playbackMode = playbackModeFromLabel(a.editPlayback)
@@ -280,6 +309,7 @@ func (a *app) applySettings() {
 	a.resumePlayback = a.editResume
 
 	a.saveSetting("appearance", a.appearance)
+	a.saveSetting("accent", a.accentTheme)
 	a.saveSetting("download_dir", a.downloadDir)
 	a.saveSetting("ffmpeg", a.ffmpeg)
 	a.saveSetting("playback_mode", string(a.playbackMode))
@@ -308,44 +338,4 @@ func boolSetting(b bool) string {
 		return "1"
 	}
 	return "0"
-}
-
-// addSource adds an uploader by username.
-func (a *app) addSource(user string) {
-	user = strings.TrimSpace(user)
-	if user == "" {
-		a.newSourceMsg = "Enter an uploader username."
-		return
-	}
-	id := strings.ToLower(user)
-	var b strings.Builder
-	for _, r := range id {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			b.WriteRune(r)
-		}
-	}
-	id = b.String()
-	if id == "" {
-		id = fmt.Sprintf("source-%d", len(a.sources)+1)
-	}
-	for _, src := range a.sources {
-		if src.ID == id {
-			a.newSourceMsg = "That uploader is already in the list."
-			return
-		}
-	}
-	list := make([]scraper.Source, 0, len(a.sources)+1)
-	for _, src := range a.sources {
-		list = append(list, src.Aggregator())
-	}
-	list = append(list, scraper.Source{ID: id, User: user, Label: user})
-	if err := a.store.SaveSources(context.Background(), list); err != nil {
-		a.newSourceMsg = "Could not add the uploader: " + err.Error()
-		return
-	}
-	a.newSource = ""
-	a.newSourceMsg = ""
-	a.loadSettings()
-	a.reload()
-	a.notify("Added uploader " + user)
 }

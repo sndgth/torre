@@ -9,6 +9,12 @@ import (
 
 // view builds the window from the app's state.
 func (a *app) view(c *ui.Context) {
+	if a.playerBackPending {
+		a.playerBackPending = false
+		a.stopPlayer()
+		a.page = "player"
+		a.reload()
+	}
 	p := a.currentPalette()
 	c.SetTheme(p.theme())
 	w, h := c.Size()
@@ -16,7 +22,12 @@ func (a *app) view(c *ui.Context) {
 	if a.win != nil {
 		// The window's state is read here so a full screen player can use
 		// the whole window without its chrome.
+		wasFull := a.playerFS
 		a.playerFS = a.win.IsFullScreen()
+		if a.playerFS != wasFull {
+			a.playerChromeAt = time.Time{}
+			a.playerPointerKnown = false
+		}
 	}
 	bar := c.TitleBar()
 
@@ -33,6 +44,10 @@ func (a *app) view(c *ui.Context) {
 				a.topbar(c, p, bar)
 			}
 			switch a.page {
+			case "stream":
+				a.streamPage(c, p)
+			case "sources":
+				a.sourcesPage(c, p)
 			case "downloads":
 				a.downloadsPage(c, p)
 			case "player":
@@ -154,6 +169,29 @@ func chip(c *ui.Context, p palette, key, label string, on bool) ui.Element {
 	}
 	b.Children(func() {
 		ui.Text(c, label).FontSize(12).TextColor(ink).SingleLine()
+	})
+	return b
+}
+
+// colorChip is a chip with a color swatch, used to pick an accent.
+func colorChip(c *ui.Context, p palette, key, label string, swatch ui.Color, on bool) ui.Element {
+	b := ui.ButtonBase(c.Key(key)).Padding(7, 12).Radius(999).Label(label).Cursor(ui.CursorPointer)
+	ink := p.muted
+	switch {
+	case on:
+		b.Background(p.accent).Border(1, p.accent)
+		ink = p.onAccent
+	case b.Hovered():
+		b.Background(p.hover).Border(1, p.border)
+		ink = p.text
+	default:
+		b.Border(1, p.border)
+	}
+	b.Children(func() {
+		ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
+			dot(c, swatch, 11)
+			ui.Text(c, label).FontSize(12).TextColor(ink).SingleLine()
+		})
 	})
 	return b
 }

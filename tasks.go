@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
-	"github.com/anacrolix/torrent/metainfo"
 	"github.com/egoist/mygo"
 
 	"github.com/torre/app/internal/scraper"
@@ -28,7 +26,7 @@ func (a *app) startScrape() {
 		}
 	}
 	if len(sources) == 0 {
-		a.notify("No uploaders enabled. Add one in Settings.")
+		a.notify("No sources enabled. Add one in Sources.")
 		return
 	}
 	a.runScrape(sources, a.scrapePages)
@@ -51,7 +49,10 @@ func (a *app) runScrape(sources []scraper.Source, pages int) {
 	a.scrapeErrors = 0
 	a.scrapeSource = ""
 	a.scrapePage = 0
-	a.scrapePagesAt = pages * len(sources)
+	a.scrapePagesAt = 0
+	for _, src := range sources {
+		a.scrapePagesAt += src.PagesFor(pages)
+	}
 	a.scrapeStatus = "Starting…"
 	go a.scrapeAll(ctx, sources, pages)
 }
@@ -90,7 +91,7 @@ func (a *app) scrapeAll(ctx context.Context, sources []scraper.Source, pages int
 			a.win.Update(func() {
 				a.scrapePage = donePages
 				a.scrapeSource = source.Label
-				a.scrapeStatus = fmt.Sprintf("%s · page %d/%d · %d new", source.Label, page, pages, srcNew)
+				a.scrapeStatus = fmt.Sprintf("%s · page %d/%d · %d new", source.Label, page, src.PagesFor(pages), srcNew)
 			})
 		}
 		stats, err := a.scraper.ScrapeUser(ctx, src, pages, func(t scraper.Torrent) error {
@@ -262,51 +263,34 @@ func (a *app) toggleWatchlist(t store.Torrent) {
 	})
 }
 
-// addMagnet adds a magnet link the user pasted.
+// addMagnet adds a magnet link or info hash the user pasted and downloads
+// the torrent.
 func (a *app) addMagnetURL(raw string) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		a.addError = "Paste a magnet link first."
-		return
-	}
-	m, err := metainfo.ParseMagnetUri(raw)
+	t, err := a.manualTorrent(a.addHash, raw)
 	if err != nil {
-		a.addError = "That is not a usable magnet link: " + err.Error()
-		return
-	}
-	hash := m.InfoHash.HexString()
-	name := m.DisplayName
-	if name == "" {
-		name = hash
-	}
-	ctx := context.Background()
-	if t, err := a.store.Get(ctx, hash); err == nil {
-		a.addOpen = false
-		a.addMagnet = ""
-		a.downloadTorrent(t)
-		return
-	}
-	_, err = a.store.SavePage(ctx, "manual", []scraper.Torrent{{
-		InfoHash:  hash,
-		Name:      name,
-		Magnet:    raw,
-		Uploader:  "Magnet link",
-		ScrapedAt: time.Now(),
-	}})
-	if err != nil {
-		a.addError = "Could not add the magnet: " + err.Error()
-		return
-	}
-	t, err := a.store.Get(ctx, hash)
-	if err != nil {
-		a.addError = "The torrent was added but could not be read back: " + err.Error()
+		a.addError = err.Error()
 		return
 	}
 	a.addOpen = false
+	a.addHash = ""
 	a.addMagnet = ""
 	a.addError = ""
 	a.notify("Added " + t.Title)
 	a.downloadTorrent(t)
+}
+
+// streamAddedLink opens the torrent from the add dialog in the player.
+func (a *app) streamAddedLink() {
+	t, err := a.manualTorrent(a.addHash, a.addMagnet)
+	if err != nil {
+		a.addError = err.Error()
+		return
+	}
+	a.addOpen = false
+	a.addHash = ""
+	a.addMagnet = ""
+	a.addError = ""
+	a.playRelease(t)
 }
 
 // autoScrapeTick starts a background scrape when the library is old.

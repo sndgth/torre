@@ -16,6 +16,7 @@ import (
 
 	"github.com/torre/app/internal/scraper"
 	"github.com/torre/app/internal/store"
+	"github.com/torre/app/internal/stream"
 	"github.com/torre/app/internal/torrents"
 )
 
@@ -116,9 +117,115 @@ func testApp(t *testing.T) (*app, *store.Store) {
 	return a, s
 }
 
+func TestDefaultPlaybackModeIsRemux(t *testing.T) {
+	a, _ := testApp(t)
+	a.loadSettings()
+	if a.playbackMode != stream.Remux {
+		t.Fatalf("playbackMode = %q, want %q", a.playbackMode, stream.Remux)
+	}
+}
+
+func TestAppearanceAppliesImmediately(t *testing.T) {
+	a, _ := testApp(t)
+	a.page = "settings"
+	a.appearance = "dark"
+	a.editAppearance = "dark"
+	a.editDownloadDir = a.downloadDir
+	tt := ui.NewTester(a.view, 1380, 880)
+	tt.SetDark(true)
+	tt.Scroll(700, 500, 0, 900)
+	tt.Frame()
+	if err := tt.Click("Light"); err != nil {
+		t.Fatal(err)
+	}
+	if a.appearance != "light" || a.editAppearance != "light" {
+		t.Fatalf("appearance = %q, edit = %q", a.appearance, a.editAppearance)
+	}
+	if a.currentPalette().dark {
+		t.Fatal("palette is still dark")
+	}
+	if got := a.store.GetSetting(context.Background(), "appearance", ""); got != "light" {
+		t.Fatalf("saved appearance = %q", got)
+	}
+}
+
+func TestAccentColorAppliesImmediately(t *testing.T) {
+	a, _ := testApp(t)
+	a.page = "settings"
+	a.appearance = "dark"
+	a.editAppearance = "dark"
+	a.accentTheme = "pink"
+	a.editAccent = "pink"
+	a.editDownloadDir = a.downloadDir
+	tt := ui.NewTester(a.view, 1380, 880)
+	tt.SetDark(true)
+	tt.Scroll(700, 500, 0, 1200)
+	tt.Frame()
+	if err := tt.Click("Violet"); err != nil {
+		t.Fatal(err)
+	}
+	if a.accentTheme != "violet" || a.editAccent != "violet" {
+		t.Fatalf("accent = %q, edit = %q", a.accentTheme, a.editAccent)
+	}
+	if got, want := a.currentPalette().accent, accentPresetFor("violet").dark[0]; got != want {
+		t.Fatalf("accent color = %v, want %v", got, want)
+	}
+	if got := a.store.GetSetting(context.Background(), "accent", ""); got != "violet" {
+		t.Fatalf("saved accent = %q", got)
+	}
+}
+
+func TestPlayerBackReturnsToEmptyPage(t *testing.T) {
+	a, _ := testApp(t)
+	pal := color.Palette{color.Black, color.White}
+	f1 := image.NewPaletted(image.Rect(0, 0, 2, 2), pal)
+	f2 := image.NewPaletted(image.Rect(0, 0, 2, 2), pal)
+	f2.Pix[0] = 1
+	var buf stdbytes.Buffer
+	if err := gif.EncodeAll(&buf, &gif.GIF{
+		Image:  []*image.Paletted{f1, f2},
+		Delay:  []int{10, 10},
+		Config: image.Config{ColorModel: pal, Width: 2, Height: 2},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dec, err := ui.NewGIFDecoder(buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl, err := ui.NewVideoPlayer(dec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.page = "player"
+	a.player = pl
+	a.playTorrent = &store.Torrent{InfoHash: "1111111111111111111111111111111111111111", Title: "Test release"}
+	a.playFile = -1
+	a.playFiles = nil
+	a.playLoading = ""
+	a.playError = ""
+
+	tt := ui.NewTester(a.view, 1380, 880)
+	tt.SetDark(true)
+	if err := tt.Click("Back"); err != nil {
+		t.Fatal(err)
+	}
+	// Back is applied on the next frame, after the top bar is done.
+	tt.Frame()
+	if a.playTorrent != nil || a.player != nil {
+		t.Fatalf("player still open: torrent=%v player=%v", a.playTorrent, a.player)
+	}
+	if a.page != "player" {
+		t.Fatalf("page = %q, want player", a.page)
+	}
+	if !tt.HasText("Nothing playing") {
+		t.Fatalf("player page did not show its empty state: %v", tt.Texts())
+	}
+}
+
 func TestRenderPages(t *testing.T) {
 	a, _ := testApp(t)
-	for _, page := range []string{"downloads", "settings", "player"} {
+	for _, page := range []string{"downloads", "settings", "player", "stream", "sources"} {
 		a.page = page
 		a.editDownloadDir = a.downloadDir
 		a.editPlayback = "auto"
@@ -189,20 +296,8 @@ func TestRenderPlayer(t *testing.T) {
 	a.playStatus = torrents.Status{Peers: 12, Seeders: 4, DownloadRate: 1200000, Progress: 0.3}
 	tt := ui.NewTester(a.view, 1380, 880)
 	tt.SetDark(true)
-	if !tt.HasText("1.0×") {
-		t.Fatalf("speed control missing: %v", tt.Texts())
-	}
-	if err := tt.Click("Playback speed 1.0×"); err != nil {
-		t.Fatal(err)
-	}
-	if a.playerRate != 1.5 {
-		t.Fatalf("rate after click = %v, want 1.5", a.playerRate)
-	}
-	if err := tt.Click("Playback speed 1.5×"); err != nil {
-		t.Fatal(err)
-	}
-	if a.playerRate != 2 {
-		t.Fatalf("rate after second click = %v, want 2", a.playerRate)
+	if tt.HasText("1.0×") {
+		t.Fatalf("speed control is still present: %v", tt.Texts())
 	}
 	f, err := os.Create("/tmp/torre-player-video.png")
 	if err != nil {
@@ -211,6 +306,64 @@ func TestRenderPlayer(t *testing.T) {
 	defer f.Close()
 	if err := png.Encode(f, tt.Image()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFullScreenControlsHideAndReturn(t *testing.T) {
+	a, _ := testApp(t)
+	var buf stdbytes.Buffer
+	pal := color.Palette{color.RGBA{230, 0, 126, 255}, color.RGBA{10, 10, 16, 255}}
+	g := &gif.GIF{LoopCount: 0}
+	for i := 0; i < 2; i++ {
+		img := image.NewPaletted(image.Rect(0, 0, 64, 36), pal)
+		g.Image = append(g.Image, img)
+		g.Delay = append(g.Delay, 50)
+	}
+	if err := gif.EncodeAll(&buf, g); err != nil {
+		t.Fatal(err)
+	}
+	d, err := ui.NewGIFDecoder(buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl, err := ui.NewVideoPlayer(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pl.Close()
+	a.page = "player"
+	tor := a.torrents[0]
+	a.playTorrent = &tor
+	a.player = pl
+	a.playFile = 0
+	a.playFiles = []torrents.File{{Index: 0, Path: "Shetland.S11E01.720p.mkv", Size: 900000000, Video: true}}
+	a.playerFS = true
+	a.playStatus = torrents.Status{Peers: 12, Seeders: 4, DownloadRate: 1200000}
+	tt := ui.NewTester(a.view, 1380, 880)
+	tt.SetDark(true)
+	if !tt.HasText("12 peers") {
+		t.Fatalf("controls missing at first: %v", tt.Texts())
+	}
+	// As if the pointer had rested for longer than the hide delay.
+	a.playerChromeAt = time.Now().Add(-time.Second)
+	tt.Frame()
+	if tt.HasText("12 peers") {
+		t.Fatalf("controls stayed after playback idle: %v", tt.Texts())
+	}
+	tt.Move(700, 400)
+	tt.Frame()
+	if !tt.HasText("12 peers") {
+		t.Fatalf("controls did not return on pointer move: %v", tt.Texts())
+	}
+	// A key brings the controls back too.
+	a.playerChromeAt = time.Now().Add(-time.Second)
+	tt.Frame()
+	if tt.HasText("12 peers") {
+		t.Fatalf("controls stayed before a key: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyRight)
+	if !tt.HasText("12 peers") {
+		t.Fatalf("controls did not return on a key: %v", tt.Texts())
 	}
 }
 

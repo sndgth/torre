@@ -8,6 +8,32 @@ import (
 	"github.com/torre/app/internal/scraper"
 )
 
+func TestStoreDoesNotReseedDeletedSource(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "reseed.db")
+	s, err := Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteSource(context.Background(), "bone"); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s, err = Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	sources, err := s.Sources(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range sources {
+		if src.ID == "bone" {
+			t.Fatal("deleted default source came back")
+		}
+	}
+}
+
 func TestStoreSaveList(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Open(context.Background(), filepath.Join(dir, "test.db"))

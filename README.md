@@ -1,26 +1,40 @@
 # Torre
 
-Torre is a native desktop torrent cinema for Linux, written in Go with
-[MyGo](https://mygo.run). It scrapes the uploaders you follow, keeps their
-releases in SQLite, and streams them with a full BitTorrent client and the
+[![CI](https://github.com/sndgth/torre/actions/workflows/ci.yml/badge.svg)](https://github.com/sndgth/torre/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/sndgth/torre?sort=semver)](https://github.com/sndgth/torre/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+Torre is a native desktop torrent cinema for Linux, macOS and Windows, written
+in Go with [MyGo](https://mygo.run). It scrapes the uploaders you follow, keeps
+their releases in SQLite, and streams them with a full BitTorrent client and the
 system's video player. No browser, no account, no telemetry.
+
+See [CHANGELOG.md](CHANGELOG.md) for the release history, and the
+[releases page](https://github.com/sndgth/torre/releases) for installers.
 
 ![Torre's dashboard](docs/screenshot.png)
 
 ## What it does
 
-- **Follows uploaders.** Out of the box it scrapes
+- **Follows uploaders and feeds.** Out of the box it scrapes
   [jajaja](https://piratebay.party/user/jajaja/),
   [Donk0013](https://piratebay.party/user/Donk0013/),
   [Cybotage](https://piratebay.party/user/Cybotage/) and
   [.BONE.](https://piratebay.party/user/.BONE./) from The Pirate Bay, page by
-  page, and adds more uploaders from Settings.
+  page. It also follows the **UIndex** uploader page on ext.to, through the
+  extto.org mirror, and keeps its films and series. The **Sources** page adds
+  uploaders from other Pirate Bay-compatible mirrors, ext.to browse pages, RSS
+  or Atom feeds whose items carry magnet links, and web pages that list magnet
+  links.
 - **Knows what it found.** Each release is parsed into a film or an episode,
   with its series title, season and episode, year, quality, source, codec,
   audio, release group and container. The site's category is kept too.
 - **Keeps a real library.** Torrents, magnets, sizes, seeders, leechers,
   upload dates and the time each was scraped are stored in SQLite. Watchlist,
   resume points, downloads and settings live there as well.
+- **Streams anything by link.** The Stream page takes a magnet link or a raw
+  info hash, in hex or base32, fetches its metadata from the swarm, adds it to
+  the library, and plays the best video file without waiting for a scrape.
 - **Streams without filling the disk.** The built-in
   [anacrolix/torrent](https://github.com/anacrolix/torrent) client keeps a
   bounded window of pieces in RAM and serves it over a loopback HTTP server
@@ -30,22 +44,79 @@ system's video player. No browser, no account, no telemetry.
   The Pirate Bay, newest to oldest. Scraping walks each uploader's pages in that
   same order.
 - **Plays in the app.** MyGo's native video element uses AVFoundation on macOS,
-  Media Foundation on Windows and GStreamer on Linux. MP4 plays direct; MKV,
-  AVI and HEVC are remuxed or converted to HLS with FFmpeg when it is
-  installed. Playback speed cycles through 1.0×, 1.5× and 2.0×, and the stream
-  URL can be copied into VLC.
+  Media Foundation on Windows and GStreamer on Linux. Remux is the default:
+  the video is copied into HLS and only the audio is re-encoded, so MKV and HEVC
+  play without a quality loss. Direct, Auto and Transcode are still available.
+  The stream URL can be copied into VLC. In full screen, the controls disappear
+  three seconds after playback starts and come back when the pointer moves or a
+  key is pressed. Full screen playback also keeps the display and the computer
+  from going to sleep until it stops or the window leaves full screen.
 - **Shows the whole swarm.** The Downloads page has progress, download and
   upload speed, ETA, connected peers, seeders, pieces, per-file progress and a
   live peer table.
 - **Feels like a desktop app.** A dark, rounded native interface with a
   sidebar, an always-visible release panel, keyboard shortcuts, full-screen
   video, a watchlist, continue watching and configurable folders. Settings can
-  keep it dark or follow the system appearance.
+  keep it dark or follow the system appearance, with nine accent colors from
+  hot pink to graphite.
 
-## Install on Linux
+## Install
 
-The build produces an executable, a `.deb`, an `.rpm`, an Arch `PKGBUILD`
-and an install script:
+Download the files of the [latest release](https://github.com/sndgth/torre/releases/latest)
+into the same directory. Every release ships the installers for each platform
+and a `SHA256SUMS` file:
+
+| Platform | File |
+| --- | --- |
+| Debian, Ubuntu | `torre_<version>_amd64.deb` or `torre_<version>_arm64.deb` |
+| Fedora, openSUSE | `torre-<version>-1.x86_64.rpm` or `torre-<version>-1.aarch64.rpm` |
+| Any Linux, no root | `torre-<version>-linux-amd64.tar.gz` or `-linux-arm64` |
+| Arch Linux | `PKGBUILD` (`makepkg -si`) |
+| macOS (universal) | `torre-<version>.dmg` |
+| Windows | `torre-setup-<version>-amd64.exe` |
+
+`<version>` is the version on the release page, such as `0.2.0`. To check a
+download before running it:
+
+```sh
+sha256sum -c SHA256SUMS
+```
+
+On Linux, `sudo` installs the Debian or RPM package for every user. The archive
+installs for the current user only, in `~/.local/torre.app`, with a `torre`
+command in `~/.local/bin` and an entry in the applications menu:
+
+```sh
+# Debian / Ubuntu
+sudo apt install ./torre_0.2.0_amd64.deb
+
+# Fedora / openSUSE
+sudo dnf install ./torre-0.2.0-1.x86_64.rpm
+
+# Any distribution, without root
+tar xzf torre-0.2.0-linux-amd64.tar.gz
+sh torre/install.sh
+```
+
+On macOS, open the disk image and drag Torre into Applications. The app is
+ad-hoc signed rather than notarized, so the first launch needs
+Control-click → **Open** (or `xattr -dr com.apple.quarantine /Applications/Torre.app`).
+On Windows, run the setup program; SmartScreen may ask you to confirm an
+unknown publisher.
+
+Linux needs GTK 3, and GStreamer with the base plugins for playback. FFmpeg is
+optional but needed for MKV, AVI, HEVC and AV1:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0 gstreamer1.0-plugins-base \
+  gstreamer1.0-plugins-good gstreamer1.0-libav ffmpeg
+```
+
+### Build from source
+
+Building needs the Go toolchain from `go.mod`; MyGo comes with it as a Go tool.
+The build produces the app for every platform and, on Linux, the `.deb`, `.rpm`,
+Arch `PKGBUILD`, archive and install script:
 
 ```sh
 go tool mygo build -platform linux/amd64
@@ -54,27 +125,16 @@ go tool mygo build -platform linux/amd64
 The files land in `build/linux-amd64/`:
 
 ```sh
-# Debian / Ubuntu
-sudo apt install ./build/linux-amd64/torre_0.1.0_amd64.deb
-
-# Fedora / openSUSE
-sudo dnf install ./build/linux-amd64/torre-0.1.0-1.x86_64.rpm
-
-# Any distribution, from the archive
-tar xzf build/linux-amd64/torre-0.1.0-linux-amd64.tar.gz -C /tmp
-sudo /tmp/torre/install.sh
+# Install for the current user, from the archive
+sh build/linux-amd64/install.sh
 
 # Or run it in place
 ./build/linux-amd64/torre
 ```
 
-Linux needs GTK 3, and GStreamer with the base plugins for playback. FFmpeg is
-optional but needed for MKV, AVI, HEVC and AV1:
-
-```sh
-sudo apt install libgtk-3-0 gstreamer1.0-plugins-base \
-  gstreamer1.0-plugins-good gstreamer1.0-libav ffmpeg
-```
+`go tool mygo dev` runs a development build with live reload. `go test ./...`
+runs the unit tests; the opt-in live tests are described under
+[Develop](#develop).
 
 ## Use it
 
@@ -84,7 +144,8 @@ sudo apt install libgtk-3-0 gstreamer1.0-plugins-base \
    to fetch the whole torrent, or the heart to save it to the watchlist.
 3. Set the media folder in **Settings**. Streaming keeps a bounded RAM window and
    does not write the playing file; downloading keeps the complete torrent.
-   The stream cache can be set from 64 MB to 4 GB.
+   The stream cache can be set from 64 MB to 4 GB. Add uploaders from other
+   sites, feeds or magnet pages in **Sources**.
 4. In **Downloads**, watch peers and pieces, pause or resume, open the folder, or
    remove the download and optionally its files.
 5. Press **⌘/Ctrl R** to scrape again, or let Torre do it at launch and every
@@ -93,11 +154,14 @@ sudo apt install libgtk-3-0 gstreamer1.0-plugins-base \
 
 ### Playback modes
 
+**Remux is the default.** The video is copied into HLS without re-encoding, so
+MKV and HEVC files play while only the audio is converted.
+
 | Mode | What it does |
 | --- | --- |
+| **Remux** | Copy the video into HLS, re-encode only the audio. Fast and lossless for the picture. |
 | **Auto** | Linux plays the original file with GStreamer. Elsewhere: direct for MP4/MOV H.264, remux for other containers, convert HEVC/AV1 to H.264. |
 | **Direct** | Serve the original file. Best for VLC and players that support the container and codec. |
-| **Remux** | Copy the video into HLS, re-encode only the audio. Fast and lossless for the picture. |
 | **Transcode** | Encode H.264/AAC for any system player. Slower and CPU-heavy. |
 
 If the in-app player cannot open a format, copy its stream URL and open it in
@@ -116,6 +180,44 @@ The live tests are opt-in because they use the real site and swarm:
 TORRE_LIVE=1 go test ./internal/scraper ./internal/store ./internal/torrents ./internal/stream
 ```
 
+## Versioning and releases
+
+Torre follows [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`, with
+pre-release versions such as `0.2.0-rc.1` marked as GitHub prereleases. The
+version in [`mygo.json`](mygo.json) is the single source of truth. The Git tag
+is `v` plus that version (`v0.2.0`), and the version is what the app reports and
+what update checks compare.
+
+[`CHANGELOG.md`](CHANGELOG.md) follows [Keep a Changelog](https://keepachangelog.com):
+every change is written under **Unreleased** as it lands.
+
+A maintainer cuts a release with one command:
+
+```sh
+scripts/release.sh minor     # or patch, major, or an explicit 1.0.0
+```
+
+The script checks that the tree is clean and on `main`, moves the Unreleased
+entries under the new version with today's date, bumps `mygo.json`, runs the
+tests, commits `Release vX.Y.Z`, tags it and pushes both. The pushed tag runs
+[`.github/workflows/release.yml`](.github/workflows/release.yml), which:
+
+1. verifies that the tag matches `mygo.json` and that the changelog has notes
+   for the version, then runs the tests;
+2. builds Linux amd64, Linux arm64, macOS universal and Windows amd64 on their
+   runners, with MyGo's archive, Debian, RPM, PKGBUILD, disk image and Windows
+   setup files;
+3. writes `SHA256SUMS`, and publishes a GitHub release titled `Torre X.Y.Z`
+   whose notes are the changelog section, with every file attached.
+
+Prerelease versions are published as GitHub prereleases, so they are not
+`latest`. Re-running a failed release is safe: run **Release** from the Actions
+tab with the tag, and the workflow replaces the release's files and notes
+instead of making a second release. [CI](.github/workflows/ci.yml) runs the
+tests, formatting and packaging checks on every push and pull request.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
+
 ### Layout
 
 ```
@@ -127,32 +229,43 @@ dashboard.go         library list, filters and stats
 detail.go            the release panel
 downloads.go         download manager and peer table
 player.go            native video page and controls
+stream.go            manual info-hash and magnet streaming page
+manual.go            manual torrent parsing and library insertion
+sources.go           uploaders, RSS feeds and magnet-page configuration
 settings.go          preferences
-overlays.go          magnet, remove, about, shortcuts and mode dialogs
+overlays.go          torrent, remove, about, shortcuts and mode dialogs
 tasks.go             scraping, downloading and watchlist work
-internal/scraper     Pirate Bay uploader scraper
+internal/scraper     Pirate Bay, RSS/Atom and magnet-page scrapers
 internal/media       release-name and metadata parser
 internal/store       SQLite schema and queries
 internal/torrents    anacrolix/torrent client and sessions
 internal/stream      local range server and FFmpeg HLS conversion
 ```
 
-## Linux now, everywhere later
+## Cross-platform builds
 
-The UI and all the services are pure Go and MyGo is cross-platform. This
-repository currently ships and tests a Linux build; the same source builds for
-Windows and macOS with MyGo's packagers:
+The UI and all the services are pure Go and MyGo is cross-platform. Releases
+ship Linux (amd64 and arm64), macOS (universal) and Windows (amd64) builds;
+every platform is cross-compiled in CI from the same tag:
 
 ```sh
-go tool mygo build -platform windows/amd64
-go tool mygo build -platform darwin/universal
+go tool mygo build -platform linux/amd64,linux/arm64,windows/amd64,darwin/universal
 ```
+
+macOS disk images are ad-hoc signed unless a Developer ID is configured in
+`mygo.json`; see MyGo's [distribution guide](https://mygo.run/docs/distribution)
+for signing and notarization.
 
 ## Notes and limits
 
 - Torre does not host, seed or index anything itself. It reads public uploader
-  pages and joins the BitTorrent swarm. Use it only for media you have the
-  right to access where you live.
+  pages and feeds and joins the BitTorrent swarm. Use it only for media you have
+  the right to access where you live.
+- Torre keeps films and series only. Audiobooks, music, games, software and XXX
+  are skipped when a feed or uploader also publishes them. A release tagged as
+  non-English is skipped unless it also carries an English, dual-audio or
+  subtitle tag; titles written mostly in another script are skipped unless they
+  carry such a tag too.
 - Streaming uses RAM, not the media folder. The default stream cache is 512 MB
   and is configurable in Settings; downloads are the only path that writes
   media to disk.
@@ -162,3 +275,12 @@ go tool mygo build -platform darwin/universal
   converts them to H.264 when FFmpeg is available.
 - The stream server listens only on `127.0.0.1`, on a random port, for the
   lifetime of the app.
+
+## Contributing
+
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md)
+for the development setup, the changelog rule, and how releases are cut.
+
+## License
+
+Torre is released under the [MIT License](LICENSE).
