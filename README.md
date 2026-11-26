@@ -71,7 +71,7 @@ and a `SHA256SUMS` file:
 | Debian, Ubuntu | `torre_<version>_amd64.deb` or `torre_<version>_arm64.deb` |
 | Fedora, openSUSE | `torre-<version>-1.x86_64.rpm` or `torre-<version>-1.aarch64.rpm` |
 | Any Linux, no root | `torre-<version>-linux-amd64.tar.gz` or `-linux-arm64` |
-| Arch Linux | `PKGBUILD` (`makepkg -si`) |
+| Arch Linux | `PKGBUILD-x86_64` or `PKGBUILD-aarch64` |
 | macOS (universal) | `torre-<version>.dmg` |
 | Windows | `torre-setup-<version>-amd64.exe` |
 
@@ -81,6 +81,10 @@ download before running it:
 ```sh
 sha256sum -c SHA256SUMS
 ```
+
+On Arch Linux, download the `PKGBUILD` for your architecture, the matching
+`torre-<version>-linux-<arch>.tar.gz`, and both icons. Save the PKGBUILD as
+`PKGBUILD`, and run `makepkg -si` in that directory.
 
 On Linux, `sudo` installs the Debian or RPM package for every user. The archive
 installs for the current user only, in `~/.local/torre.app`, with a `torre`

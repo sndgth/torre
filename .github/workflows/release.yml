@@ -121,12 +121,13 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: dist
-          merge-multiple: true
+      - name: Collect the release assets
+        run: scripts/collect-assets.sh dist assets
       - name: Write SHA256SUMS
         run: |
           set -eu
-          cd dist
-          find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort | xargs sha256sum >SHA256SUMS
+          cd assets
+          sha256sum * >SHA256SUMS
           cat SHA256SUMS
       - name: Publish the GitHub release
         env:
@@ -140,10 +141,14 @@ jobs:
           *-*) prerelease=--prerelease ;;
           esac
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
+            gh release view "$TAG" --json assets --jq '.assets[].name' |
+              while IFS= read -r asset; do
+                gh release delete-asset "$TAG" "$asset" --yes >/dev/null
+              done
+            gh release upload "$TAG" assets/* --clobber
             gh release edit "$TAG" --title "Torre $version" --notes "$notes" $prerelease
           else
-            gh release create "$TAG" dist/* --title "Torre $version" --notes "$notes" \
+            gh release create "$TAG" assets/* --title "Torre $version" --notes "$notes" \
               $prerelease --verify-tag
           fi
           echo "Published https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
