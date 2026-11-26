@@ -29,7 +29,11 @@ mkdir -p "$assets"
 found=
 for platform in "$build"/*; do
 	[ -d "$platform" ] || continue
-	case "$(basename "$platform")" in
+	name=$(basename "$platform")
+	# The release workflow names its artifacts torre-linux-amd64, and mygo
+	# names the directory it built linux-amd64: accept either.
+	name=${name#torre-}
+	case "$name" in
 	linux-amd64)
 		cp "$platform"/*.deb "$platform"/*.rpm "$platform"/*.tar.gz "$assets/"
 		cp "$platform/PKGBUILD" "$assets/PKGBUILD-x86_64"
@@ -42,11 +46,11 @@ for platform in "$build"/*; do
 		;;
 	darwin-*)
 		cp "$platform"/*.dmg "$assets/"
-		found="$found $(basename "$platform")"
+		found="$found $name"
 		;;
 	windows-*)
 		cp "$platform"/*setup*.exe "$assets/"
-		found="$found $(basename "$platform")"
+		found="$found $name"
 		;;
 	esac
 done
