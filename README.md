@@ -70,7 +70,7 @@ and a `SHA256SUMS` file:
 | --- | --- |
 | Debian, Ubuntu | `torre_<version>_amd64.deb` or `torre_<version>_arm64.deb` |
 | Fedora, openSUSE | `torre-<version>-1.x86_64.rpm` or `torre-<version>-1.aarch64.rpm` |
-| Any Linux, no root | `torre-<version>-linux-amd64.tar.gz` or `-linux-arm64` |
+| Any Linux, no root | `torre-<version>-linux-amd64.tar.gz` or `torre-<version>-linux-arm64.tar.gz` |
 | Arch Linux | `PKGBUILD-x86_64` or `PKGBUILD-aarch64` |
 | macOS (universal) | `torre-<version>.dmg` |
 | Windows | `torre-setup-<version>-amd64.exe` |
@@ -112,15 +112,15 @@ Linux needs GTK 3, and GStreamer with the base plugins for playback. FFmpeg is
 optional but needed for MKV, AVI, HEVC and AV1:
 
 ```sh
-sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0 gstreamer1.0-plugins-base \
+sudo apt install libgtk-3-0 gstreamer1.0-plugins-base \
   gstreamer1.0-plugins-good gstreamer1.0-libav ffmpeg
 ```
 
 ### Build from source
 
 Building needs the Go toolchain from `go.mod`; MyGo comes with it as a Go tool.
-The build produces the app for every platform and, on Linux, the `.deb`, `.rpm`,
-Arch `PKGBUILD`, archive and install script:
+The build produces the app and, on Linux, the `.deb`, `.rpm`, Arch `PKGBUILD`,
+archive and install script:
 
 ```sh
 go tool mygo build -platform linux/amd64
