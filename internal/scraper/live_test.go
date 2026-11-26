@@ -9,6 +9,34 @@ import (
 	"github.com/torre/app/internal/media"
 )
 
+func TestLiveSearch(t *testing.T) {
+	if os.Getenv("TORRE_LIVE") == "" {
+		t.Skip("set TORRE_LIVE=1 to hit the network")
+	}
+	s := New()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	res, err := s.Search(ctx, SearchOptions{
+		Query:    "the matrix",
+		Page:     1,
+		Sort:     SearchSortOldest,
+		Category: "207",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Torrents) == 0 {
+		t.Fatal("no results")
+	}
+	if res.Total == 0 {
+		t.Error("the page did not state its total")
+	}
+	for i, r := range res.Torrents[:min(5, len(res.Torrents))] {
+		t.Logf("%d: %s | %s | by %s | %d seeders | %s", i, r.Name, r.Category, r.Uploader, r.Seeders, r.UploadedAt.Format("2006-01-02"))
+	}
+	t.Logf("total %d, page %d, next %v", res.Total, res.Page, res.HasNext)
+}
+
 func TestLiveOnePage(t *testing.T) {
 	if os.Getenv("TORRE_LIVE") == "" {
 		t.Skip("set TORRE_LIVE=1 to hit the network")

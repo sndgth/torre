@@ -216,6 +216,25 @@ func (s *Scraper) pageURL(source Source, page int) string {
 
 func (s *Scraper) fetchPage(ctx context.Context, source Source, page int) ([]Torrent, error) {
 	u := s.pageURL(source, page)
+	body, err := s.fetch(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := ParsePage(string(body), s.BaseURL)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	for i := range rows {
+		rows[i].ScrapedAt = now
+		rows[i].Uploader = source.Label
+		rows[i].Info = media.Parse(rows[i].Name, rows[i].Category)
+	}
+	return rows, nil
+}
+
+// fetch reads a page of the site, retrying a failed request twice.
+func (s *Scraper) fetch(ctx context.Context, u string) ([]byte, error) {
 	var lastErr error
 	for attempt := 0; attempt < 3; attempt++ {
 		if attempt > 0 {
@@ -245,20 +264,17 @@ func (s *Scraper) fetchPage(ctx context.Context, source Source, page int) ([]Tor
 		}
 		if resp.StatusCode != http.StatusOK {
 			lastErr = fmt.Errorf("%s: %s", u, resp.Status)
+			// A 4xx other than a rate limit is the site's answer; asking
+			// again only hammers it. Server errors and 429 are worth a retry.
+			if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
+				break
+			}
 			continue
 		}
-		rows, err := ParsePage(string(body), s.BaseURL)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		now := time.Now()
-		for i := range rows {
-			rows[i].ScrapedAt = now
-			rows[i].Uploader = source.Label
-			rows[i].Info = media.Parse(rows[i].Name, rows[i].Category)
-		}
-		return rows, nil
+		return body, nil
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("%s: no response", u)
 	}
 	return nil, lastErr
 }
@@ -334,6 +350,10 @@ func ParsePage(page, baseURL string) ([]Torrent, error) {
 		t.Size = ParseSize(strings.TrimSpace(textOf(cells[4])))
 		t.Seeders = atoi(textOf(cells[5]))
 		t.Leechers = atoi(textOf(cells[6]))
+		if len(cells) > 7 {
+			// Search pages and uploader pages end with the uploader.
+			t.Uploader = strings.TrimSpace(textOf(cells[7]))
+		}
 		out = append(out, t)
 	}
 	return out, nil

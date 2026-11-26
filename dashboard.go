@@ -225,13 +225,13 @@ func (a *app) torrentRow(c *ui.Context, p palette, i int) {
 			}
 			ui.Row(c).Gap(2).Shrink(0).Children(func() {
 				if b := iconButton(c, p, "row-play-"+t.InfoHash, "play", "Play "+t.Title); b.Clicked() {
-					a.playRelease(t)
+					a.playFromList(t)
 				}
 				if b := iconButton(c, p, "row-dl-"+t.InfoHash, "download", "Download "+t.Title); b.Clicked() {
-					a.downloadTorrent(t)
+					a.downloadFromList(t)
 				}
 				if b := iconButton(c, p, "row-heart-"+t.InfoHash, heartIcon(t.Watchlisted), watchLabel(t.Watchlisted)); b.Clicked() {
-					go a.toggleWatchlist(t)
+					a.watchFromList(t)
 				}
 			})
 		})
@@ -243,17 +243,17 @@ func (a *app) torrentRow(c *ui.Context, p palette, i int) {
 	if double {
 		a.selectedIndex = i
 		a.selectedHash = t.InfoHash
-		a.playRelease(t)
+		a.playFromList(t)
 	}
 	row.ContextMenu(func(m *ui.Menu) {
 		if m.Item("Play").Chosen() {
-			a.playRelease(t)
+			a.playFromList(t)
 		}
 		if m.Item("Download").Chosen() {
-			a.downloadTorrent(t)
+			a.downloadFromList(t)
 		}
 		if m.Item(watchLabel(t.Watchlisted)).Chosen() {
-			go a.toggleWatchlist(t)
+			a.watchFromList(t)
 		}
 		m.Separator()
 		if m.Item("Copy magnet link").Chosen() {
@@ -273,7 +273,16 @@ func (a *app) torrentRow(c *ui.Context, p palette, i int) {
 			}
 		}
 		m.Separator()
-		if m.Item("Hide from library").Chosen() {
+		if a.page == "discover" {
+			if m.Item("Add to library").Chosen() {
+				if _, err := a.saveSearched(t); err != nil {
+					a.notify(err.Error())
+				} else {
+					a.mergeDiscoverLibrary()
+					a.notify("Added " + t.Title + " to your library")
+				}
+			}
+		} else if m.Item("Hide from library").Chosen() {
 			_ = a.store.SetHidden(context.Background(), t.InfoHash, true)
 			a.reload()
 		}

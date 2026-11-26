@@ -16,6 +16,18 @@ pushes; CI does the rest. See [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
 ## [Unreleased]
 
+### Added
+
+- A **Discover** page that searches The Pirate Bay itself, beyond the
+  uploaders Torre follows. Results can be ordered by seeders, newest, oldest
+  or largest, filtered to films, HD films, TV or HD TV, and paged through the
+  site's results. Playing, downloading, watching or adding a result puts it in
+  the library; until then, search results stay out of it, so old releases that
+  no scrape ever indexed can be found without flooding the library.
+- Search results keep the uploader column the site prints next to each row.
+- The application menu adds **Discover Torrents…** (`CmdOrCtrl+8`), and the
+  keyboard shortcuts list covers it.
+
 ## [0.2.0] - 2026-11-26
 
 ### Added

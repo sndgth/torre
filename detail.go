@@ -70,7 +70,7 @@ func (a *app) detailActions(c *ui.Context, p palette, t store.Torrent) {
 	}
 	ui.Row(c).Gap(8).Children(func() {
 		if b := accentButton(c, p, "detail-play", "play", label); b.Clicked() {
-			a.playRelease(t)
+			a.playFromList(t)
 		}
 		if b := textButton(c, p, "detail-dl", "download", downloadLabel(t)); b.Clicked() {
 			switch t.DownloadState {
@@ -80,11 +80,11 @@ func (a *app) detailActions(c *ui.Context, p palette, t store.Torrent) {
 			case "done":
 				_ = openPath(t.DownloadDir)
 			default:
-				a.downloadTorrent(t)
+				a.downloadFromList(t)
 			}
 		}
 		if b := iconButton(c, p, "detail-heart", "heart", watchLabel(t.Watchlisted)); b.Clicked() {
-			go a.toggleWatchlist(t)
+			a.watchFromList(t)
 		}
 
 	})
@@ -147,7 +147,7 @@ func (a *app) detailFiles(c *ui.Context, p palette, t store.Torrent, files []sto
 			ui.Text(c, "FILES").FontSize(9.5).Bold().LetterSpacing(1.2).TextColor(p.faint).Grow(1)
 			if len(files) == 0 {
 				if b := textButton(c, p, "detail-files", "list", "Load"); b.Clicked() {
-					a.prepareTorrent(t)
+					a.prepareFromList(t)
 				}
 			} else {
 				ui.Textf(c, "%d files", len(files)).FontSize(10).TextColor(p.faint)

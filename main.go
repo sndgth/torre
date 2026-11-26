@@ -84,6 +84,20 @@ type app struct {
 	scrapeNew     int
 	scrapeErrors  int
 
+	// discover searches the site itself, beyond the uploaders the app follows
+	discoverQuery    string
+	discoverSearched string
+	discoverResults  []store.Torrent
+	discoverLoading  bool
+	discoverErr      string
+	discoverPageNum  int
+	discoverTotal    int
+	discoverHasNext  bool
+	discoverSort     string
+	discoverCategory string
+	discoverGen      int
+	discoverCancel   context.CancelFunc
+
 	// player
 	player        *ui.VideoPlayer
 	playTorrent   *store.Torrent
@@ -172,6 +186,8 @@ func newApp() *app {
 		playerVolume:     1,
 		playbackMode:     stream.Remux,
 		sourceKind:       scraper.KindPirateBay,
+		discoverSort:     scraper.SearchSortSeeders,
+		discoverPageNum:  1,
 		downloadStatuses: map[string]torrents.Status{},
 		downloadPeers:    map[string][]torrents.Peer{},
 	}
@@ -262,6 +278,9 @@ func (a *app) shutdown() {
 	if a.scrapeCancel != nil {
 		a.scrapeCancel()
 	}
+	if a.discoverCancel != nil {
+		a.discoverCancel()
+	}
 	a.savePlayback()
 	if a.player != nil {
 		a.player.Close()
@@ -347,6 +366,7 @@ func (a *app) setMenu() {
 			{Label: "Watchlist", Accelerator: "CmdOrCtrl+5", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.goTo("watchlist") }) }},
 			{Label: "Stream a Link…", Accelerator: "CmdOrCtrl+6", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.goTo("stream") }) }},
 			{Label: "Sources & Uploaders…", Accelerator: "CmdOrCtrl+7", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.goTo("sources") }) }},
+			{Label: "Discover Torrents…", Accelerator: "CmdOrCtrl+8", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.goTo("discover") }) }},
 			mygo.Separator(),
 			{Label: "Scrape Now", Accelerator: "CmdOrCtrl+R", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(a.startScrape) }},
 			{Label: "Open Torrent Link…", Accelerator: "CmdOrCtrl+N", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.addOpen = true }) }},
@@ -416,24 +436,35 @@ func (a *app) reload() {
 		}
 		a.torrents = list
 		a.continueWatching, _ = a.store.ContinueWatching(ctx, 10)
-		if a.selectedHash != "" {
-			found := false
-			for i, t := range a.torrents {
-				if t.InfoHash == a.selectedHash {
-					a.selectedIndex = i
-					found = true
-					break
-				}
-			}
-			if !found {
-				a.selectedIndex = -1
+	case "discover":
+		a.torrents = a.discoverResults
+	}
+	switch a.page {
+	case "dashboard", "search", "watchlist", "discover":
+		a.syncSelection()
+	}
+	a.loadDownloadStatuses()
+}
+
+// syncSelection points the detail panel at the selected release after the
+// list changed, or clears it when the release is gone.
+func (a *app) syncSelection() {
+	if a.selectedHash != "" {
+		found := false
+		for i, t := range a.torrents {
+			if t.InfoHash == a.selectedHash {
+				a.selectedIndex = i
+				found = true
+				break
 			}
 		}
-		if a.selectedIndex >= len(a.torrents) {
+		if !found {
 			a.selectedIndex = -1
 		}
 	}
-	a.loadDownloadStatuses()
+	if a.selectedIndex >= len(a.torrents) {
+		a.selectedIndex = -1
+	}
 }
 
 // loadDownloadStatuses reads the live state of the app's downloads.

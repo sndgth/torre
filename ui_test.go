@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/torre/app/internal/media"
 	"github.com/torre/app/internal/scraper"
 	"github.com/torre/app/internal/store"
 	"github.com/torre/app/internal/stream"
@@ -225,7 +226,7 @@ func TestPlayerBackReturnsToEmptyPage(t *testing.T) {
 
 func TestRenderPages(t *testing.T) {
 	a, _ := testApp(t)
-	for _, page := range []string{"downloads", "settings", "player", "stream", "sources"} {
+	for _, page := range []string{"downloads", "settings", "player", "stream", "sources", "discover"} {
 		a.page = page
 		a.editDownloadDir = a.downloadDir
 		a.editPlayback = "auto"
@@ -256,6 +257,109 @@ func TestRenderPages(t *testing.T) {
 	defer f.Close()
 	if err := png.Encode(f, tt.Image()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRenderDiscover(t *testing.T) {
+	a, _ := testApp(t)
+	a.page = "discover"
+	a.discoverQuery = "the matrix"
+	a.discoverSearched = "the matrix"
+	a.discoverResults = a.torrents
+	a.discoverTotal = 2107
+	a.discoverHasNext = true
+	a.discoverPageNum = 2
+	a.torrents = a.discoverResults
+	a.selectedIndex = -1
+	tt := ui.NewTester(a.view, 1380, 880)
+	tt.SetDark(true)
+	for _, want := range []string{"Discover", "the matrix", "2 107", "Next page", "Previous", "Shetland"} {
+		if !tt.HasText(want) {
+			t.Fatalf("discover page is missing %q: %v", want, tt.Texts())
+		}
+	}
+	f, err := os.Create("/tmp/torre-discover-results.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, tt.Image()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSearchResultIsSavedOnlyWhenUsed(t *testing.T) {
+	a, s := testApp(t)
+	row := scraper.Torrent{
+		InfoHash:   "5555555555555555555555555555555555555555",
+		Name:       "An.Old.Film.1994.720p.BluRay.x264-GROUP",
+		Magnet:     "magnet:?xt=urn:btih:5555555555555555555555555555555555555555&dn=An+Old+Film",
+		Category:   "Video > HD - Movies",
+		CategoryID: "207",
+		Uploader:   "olduser",
+		Seeders:    3,
+		Leechers:   1,
+		UploadedAt: time.Now().AddDate(-10, 0, 0),
+		ScrapedAt:  time.Now(),
+	}
+	rows := searchedTorrents([]scraper.Torrent{row})
+	if len(rows) != 1 {
+		t.Fatalf("got %d rows", len(rows))
+	}
+	if rows[0].Title == "" || rows[0].Kind != media.Movie {
+		t.Errorf("parsed result = %+v", rows[0])
+	}
+	if _, err := s.Get(context.Background(), row.InfoHash); err == nil {
+		t.Fatal("the search result was saved before it was used")
+	}
+	saved, err := a.saveSearched(rows[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.InfoHash != row.InfoHash || saved.Uploader != "olduser" {
+		t.Errorf("saved = %+v", saved)
+	}
+	if _, err := s.Get(context.Background(), row.InfoHash); err != nil {
+		t.Fatalf("the used result is not in the library: %v", err)
+	}
+	if _, err := a.saveSearched(rows[0]); err != nil {
+		t.Fatalf("saving twice failed: %v", err)
+	}
+}
+
+func TestEmptyDiscoverSearchCancelsTheOldOne(t *testing.T) {
+	a, _ := testApp(t)
+	canceled := false
+	a.discoverCancel = func() { canceled = true }
+	a.discoverLoading = true
+	a.discoverQuery = "   "
+	a.discoverSearched = "the matrix"
+	a.discoverResults = a.torrents
+	a.discoverTotal = 2107
+	a.discoverHasNext = true
+	a.discoverPageNum = 2
+	a.selectedIndex = 0
+	a.selectedHash = a.torrents[0].InfoHash
+
+	a.startDiscoverSearch(3)
+
+	if !canceled {
+		t.Fatal("the running search was not cancelled")
+	}
+	if a.discoverLoading {
+		t.Error("the cleared search is still loading")
+	}
+	if a.discoverSearched != "" || a.discoverResults != nil || a.torrents != nil {
+		t.Error("the old results survived an empty query")
+	}
+	if a.discoverErr == "" {
+		t.Error("an empty query did not explain itself")
+	}
+	if a.discoverPageNum != 1 || a.discoverTotal != 0 || a.discoverHasNext {
+		t.Errorf("page state = %d/%d/%v", a.discoverPageNum, a.discoverTotal, a.discoverHasNext)
+	}
+	if a.selectedIndex != -1 || a.selectedHash != "" {
+		t.Errorf("selection = %d/%q", a.selectedIndex, a.selectedHash)
 	}
 }
 

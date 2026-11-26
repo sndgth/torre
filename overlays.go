@@ -124,6 +124,7 @@ func (a *app) aboutModal(c *ui.Context, p palette) {
 				FontSize(12).TextColor(p.muted).Wrap()
 			for _, line := range []string{
 				"Scrapes Pirate Bay uploaders and film/TV feeds into SQLite",
+				"Searches the whole site for releases no scrape has seen",
 				"Streams over a local HTTP server with byte ranges",
 				"Remuxes MKV and converts HEVC with FFmpeg when available",
 				"Shows seeders, peers, pieces and files while downloading",
@@ -153,7 +154,7 @@ func (a *app) shortcutsModal(c *ui.Context, p palette) {
 			Shadow(0, 24, 60, 0, ui.RGBA(0, 0, 0, 0.45)).Gap(12).Children(func() {
 			ui.Text(c, "Keyboard shortcuts").FontSize(17).Bold().TextColor(p.text)
 			for _, row := range [][2]string{
-				{"⌘/Ctrl 1 – 7", "Dashboard, Search, Downloads, Player, Watchlist, Stream, Sources"},
+				{"⌘/Ctrl 1 – 8", "Dashboard, Search, Downloads, Player, Watchlist, Stream, Sources, Discover"},
 				{"⌘/Ctrl R", "Scrape uploaders"},
 				{"⌘/Ctrl N", "Open a torrent from a magnet link or info hash"},
 				{"⌘/Ctrl F", "Search the library"},

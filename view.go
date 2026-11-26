@@ -48,6 +48,8 @@ func (a *app) view(c *ui.Context) {
 				a.streamPage(c, p)
 			case "sources":
 				a.sourcesPage(c, p)
+			case "discover":
+				a.discoverPage(c, p)
 			case "downloads":
 				a.downloadsPage(c, p)
 			case "player":
@@ -87,7 +89,7 @@ func (a *app) detailVisible(w float32) bool {
 		return false
 	}
 	switch a.page {
-	case "dashboard", "search", "watchlist":
+	case "dashboard", "search", "watchlist", "discover":
 		return len(a.torrents) > 0 && a.selectedIndex >= 0 && a.selectedIndex < len(a.torrents)
 	}
 	return false

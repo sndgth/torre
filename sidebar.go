@@ -32,6 +32,7 @@ func (a *app) sidebar(c *ui.Context, p palette, bar ui.TitleBar) {
 				ui.Text(c, "LIBRARY").FontSize(9.5).Bold().LetterSpacing(1.4).TextColor(p.faint).Padding(0, 10, 6, 10)
 				a.navEntry(c, p, "dashboard", "Dashboard", "home", "")
 				a.navEntry(c, p, "search", "Search", "search", "")
+				a.navEntry(c, p, "discover", "Discover", "globe", "")
 				a.navEntry(c, p, "stream", "Stream", "zap", "")
 				a.navEntry(c, p, "sources", "Sources", "users", "")
 				a.navEntry(c, p, "downloads", "Downloads", "download", countBadge(a.stats.Downloads))

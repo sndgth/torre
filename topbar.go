@@ -84,6 +84,18 @@ func (a *app) topbar(c *ui.Context, p palette, bar ui.TitleBar) {
 				a.addOpen = true
 				a.addError = ""
 			}
+		case "discover":
+			field := ui.SearchField(c, &a.discoverQuery).Width(260).
+				Label("Search The Pirate Bay").Placeholder("Search the site…")
+			if field.Submitted() {
+				a.startDiscoverSearch(1)
+			}
+			if b := accentButton(c, p, "discover-search", "search", "Search"); b.Clicked() {
+				a.startDiscoverSearch(1)
+			}
+			if b := iconButton(c, p, "discover-site", "external", "Open The Pirate Bay"); b.Clicked() {
+				openExternal(a.discoverBaseURL())
+			}
 		case "downloads":
 			if b := textButton(c, p, "top-folder", "folder", "Download folder"); b.Clicked() {
 				_ = openPath(a.downloadDir)
@@ -113,6 +125,8 @@ func (a *app) pageTitle() (string, string) {
 		return "Dashboard", fmt.Sprintf("%s %s · %s %s · %s %s", count(a.stats.Total), plural(a.stats.Total, "release", "releases"), count(a.stats.Shows), plural(a.stats.Shows, "show", "shows"), count(a.stats.Movies), plural(a.stats.Movies, "film", "films"))
 	case "search":
 		return "Search", "Find a title, group, quality or uploader"
+	case "discover":
+		return "Discover", "Search The Pirate Bay for old and new releases"
 	case "stream":
 		return "Stream", "Play a torrent from an info hash or magnet link"
 	case "sources":

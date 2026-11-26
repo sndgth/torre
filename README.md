@@ -35,6 +35,11 @@ See [CHANGELOG.md](CHANGELOG.md) for the release history, and the
 - **Streams anything by link.** The Stream page takes a magnet link or a raw
   info hash, in hex or base32, fetches its metadata from the swarm, adds it to
   the library, and plays the best video file without waiting for a scrape.
+- **Searches the site itself.** The Discover page queries The Pirate Bay
+  directly, beyond the uploaders you follow, so old releases that no scrape
+  ever indexed are still there to play, download or save. Results filter to
+  films or TV, order by seeders, newest, oldest or size, and page through the
+  site's own results. They stay out of your library until you use them.
 - **Streams without filling the disk.** The built-in
   [anacrolix/torrent](https://github.com/anacrolix/torrent) client keeps a
   bounded window of pieces in RAM and serves it over a loopback HTTP server
@@ -155,6 +160,10 @@ runs the unit tests; the opt-in live tests are described under
 5. Press **⌘/Ctrl R** to scrape again, or let Torre do it at launch and every
    twenty minutes. The default list order is **Recently uploaded**; choose
    **Recently scraped** in the top bar if you want the newest index entries.
+6. Open **Discover** (**⌘/Ctrl 8**) to search The Pirate Bay itself. Type a
+   title, pick a category and an order, then play, download, add to the
+   watchlist, or right-click → **Add to library**. Only what you use is saved,
+   so a search never floods the library.
 
 ### Playback modes
 
