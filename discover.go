@@ -58,19 +58,23 @@ func discoverSortLabels() []string {
 // discoverPage searches the site itself, so releases no scrape has indexed
 // can be played or saved.
 func (a *app) discoverPage(c *ui.Context, p palette) {
+	if a.discoverSearched == "" {
+		a.discoverHome(c, p)
+		return
+	}
 	ui.Scroll(c).Grow(1).Children(func() {
-		ui.Column(c).Padding(22, 26, 30, 26).Gap(14).Children(func() {
-			if a.discoverSearched == "" {
-				a.discoverIntro(c, p)
-			}
-			a.discoverFilters(c, p)
+		ui.Column(c).Padding(18, 26, 30, 26).Gap(12).Children(func() {
+			ui.Column(c).Width(780).MaxWidthPercent(100).AlignSelf(ui.Center).Gap(10).Children(func() {
+				a.discoverSearchBar(c, p)
+				a.discoverFilters(c, p)
+			})
 			a.discoverStatus(c, p)
-			if a.discoverSearched != "" && len(a.torrents) > 0 {
+			if len(a.torrents) > 0 {
 				a.discoverList(c, p)
 				a.discoverPager(c, p)
 				ui.Text(c, "Results come straight from the site. Play, Download or the heart adds a release to your library.").
 					FontSize(10.5).TextColor(p.faint).Wrap()
-			} else if !a.discoverLoading && a.discoverSearched != "" && a.discoverErr == "" {
+			} else if !a.discoverLoading && a.discoverErr == "" {
 				emptyState(c, p, "search", "No torrents found",
 					fmt.Sprintf("Nothing on the site matches %q. Try fewer words, another spelling, or all categories.", a.discoverSearched), nil)
 			}
@@ -78,46 +82,116 @@ func (a *app) discoverPage(c *ui.Context, p palette) {
 	})
 }
 
-// discoverIntro is the page before the first search.
-func (a *app) discoverIntro(c *ui.Context, p palette) {
-	ui.Column(c).Padding(22, 24).Radius(16).Gradient(p.surface, p.surface2, 120).
-		Border(1, p.border).Gap(12).Children(func() {
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(40, 40).Radius(13).Background(p.accent.Alpha(0.16)).Center().Children(func() {
-				ui.Icon(c, icons["globe"]).FontSize(19).TextColor(p.accent2)
+// discoverHome is the search page before the first search: a wordmark and
+// one large search field in the middle of the page, as a search engine has.
+func (a *app) discoverHome(c *ui.Context, p palette) {
+	ui.Column(c).Grow(1).Center().Padding(28, 26, 68, 26).Children(func() {
+		ui.Column(c).Width(780).MaxWidthPercent(100).Gap(18).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(58, 58).Radius(18).Gradient(p.accent, p.accent2, 135).Center().Children(func() {
+					ui.Icon(c, icons["globe"]).FontSize(28).TextColor(p.onAccent)
+				})
+				ui.Column(c).Gap(1).Children(func() {
+					ui.Text(c, "TORRE").FontSize(34).Bold().LetterSpacing(4).TextColor(p.text)
+					ui.Text(c, "DISCOVER THE PIRATE BAY").FontSize(10).Bold().LetterSpacing(2.2).TextColor(p.accent2)
+				})
 			})
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, "Search the whole site").FontSize(18).Bold().TextColor(p.text)
-				ui.Text(c, "Not only the uploaders you follow. Old releases that no scrape ever indexed are here too.").
-					FontSize(12).TextColor(p.muted).Wrap()
-			})
-		})
-		ui.Text(c, "Try one of these:").FontSize(10.5).TextColor(p.faint)
-		ui.Row(c).Gap(6).Wrap().Children(func() {
-			for _, q := range []string{"The Matrix", "Blade Runner 2049", "The Wire S01", "4K REMUX", "Studio Ghibli"} {
-				q := q
-				if b := chip(c, p, "discover-try-"+q, q, false); b.Clicked() {
-					a.discoverQuery = q
-					a.startDiscoverSearch(1)
-				}
+			ui.Text(c, "Search every uploader, and every year, not only the sources you follow.").
+				FontSize(13).TextColor(p.muted).MaxWidth(560).TextAlign(ui.Center).Wrap()
+			a.discoverSearchBar(c, p)
+			if a.discoverErr != "" {
+				discoverError(c, p, a.discoverErr)
 			}
+			ui.Row(c).Gap(6).Wrap().Justify(ui.Center).Children(func() {
+				a.discoverCategoryChips(c, p)
+			})
+			ui.Column(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "Try one of these").FontSize(10.5).TextColor(p.faint)
+				ui.Row(c).Gap(6).Wrap().Justify(ui.Center).Children(func() {
+					for _, q := range []string{"The Matrix", "Blade Runner 2049", "The Wire S01", "4K REMUX", "Studio Ghibli"} {
+						q := q
+						if b := chip(c, p, "discover-try-"+q, q, false); b.Clicked() {
+							a.discoverQuery = q
+							a.startDiscoverSearch(1)
+						}
+					}
+				})
+			})
+			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+				if b := textButton(c, p, "discover-site", "external", "Open The Pirate Bay"); b.Clicked() {
+					openExternal(a.discoverBaseURL())
+				}
+				ui.Text(c, "Results stay out of your library until you use them.").
+					FontSize(10.5).TextColor(p.faint)
+			})
 		})
 	})
+}
+
+// discoverSearchBar is the page's own search field and button, not the top
+// bar's.
+func (a *app) discoverSearchBar(c *ui.Context, p palette) {
+	ui.Row(c).WidthPercent(100).Height(58).Padding(5, 5, 5, 7).Radius(18).
+		Background(p.surface).Border(1, p.border).Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.28)).
+		Gap(6).AlignItems(ui.Center).Children(func() {
+		field := ui.SearchField(c.Key("discover-query"), &a.discoverQuery).
+			Grow(1).Height(46).FontSize(16).Background(ui.Transparent).Border(0, ui.Transparent).
+			Label("Search The Pirate Bay").Placeholder("Search for a film, show, group or year…")
+		if field.Submitted() {
+			a.startDiscoverSearch(1)
+		}
+		if b := discoverSearchButton(c, p, "discover-search"); b.Clicked() {
+			a.startDiscoverSearch(1)
+		}
+	})
+}
+
+// discoverSearchButton is the large accent button beside the page's field.
+func discoverSearchButton(c *ui.Context, p palette, key string) ui.Element {
+	b := ui.ButtonBase(c.Key(key)).Height(46).Padding(0, 20).Radius(13).Gap(8).
+		Label("Search").Cursor(ui.CursorPointer).Background(p.accent)
+	if b.Hovered() {
+		b.Background(p.accent2)
+	}
+	if b.Pressed() {
+		b.Background(p.accent)
+	}
+	b.Children(func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Icon(c, icons["search"]).FontSize(16).TextColor(p.onAccent)
+			ui.Text(c, "Search").FontSize(13).Bold().TextColor(p.onAccent).SingleLine()
+		})
+	})
+	return b
+}
+
+// discoverError explains a search that did not start or did not finish.
+func discoverError(c *ui.Context, p palette, message string) {
+	ui.Row(c).Gap(8).AlignItems(ui.Center).MaxWidth(560).Children(func() {
+		ui.Icon(c, icons["alert"]).FontSize(14).TextColor(p.danger)
+		ui.Text(c, message).FontSize(11.5).TextColor(p.danger).Grow(1).Wrap()
+	})
+}
+
+// discoverCategoryChips draws the category filter, shared by the search page
+// and the results page.
+func (a *app) discoverCategoryChips(c *ui.Context, p palette) {
+	for _, category := range discoverCategories {
+		category := category
+		on := a.discoverCategory == category.value
+		if b := chip(c, p, "discover-cat-"+category.label, category.label, on); b.Clicked() && !on {
+			a.discoverCategory = category.value
+			if strings.TrimSpace(a.discoverQuery) != "" {
+				a.startDiscoverSearch(1)
+			}
+		}
+	}
 }
 
 // discoverFilters draws the category chips and the sort choice.
 func (a *app) discoverFilters(c *ui.Context, p palette) {
 	ui.Row(c).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-		for _, category := range discoverCategories {
-			category := category
-			on := a.discoverCategory == category.value
-			if b := chip(c, p, "discover-cat-"+category.label, category.label, on); b.Clicked() && !on {
-				a.discoverCategory = category.value
-				if strings.TrimSpace(a.discoverQuery) != "" {
-					a.startDiscoverSearch(1)
-				}
-			}
-		}
+		a.discoverCategoryChips(c, p)
 		ui.Spacer(c)
 		label := discoverSortLabel(a.discoverSort)
 		if ui.Select(c, &label, discoverSortLabels()).Width(168).Label("Sort results").Changed() {

@@ -84,18 +84,6 @@ func (a *app) topbar(c *ui.Context, p palette, bar ui.TitleBar) {
 				a.addOpen = true
 				a.addError = ""
 			}
-		case "discover":
-			field := ui.SearchField(c, &a.discoverQuery).Width(260).
-				Label("Search The Pirate Bay").Placeholder("Search the site…")
-			if field.Submitted() {
-				a.startDiscoverSearch(1)
-			}
-			if b := accentButton(c, p, "discover-search", "search", "Search"); b.Clicked() {
-				a.startDiscoverSearch(1)
-			}
-			if b := iconButton(c, p, "discover-site", "external", "Open The Pirate Bay"); b.Clicked() {
-				openExternal(a.discoverBaseURL())
-			}
 		case "downloads":
 			if b := textButton(c, p, "top-folder", "folder", "Download folder"); b.Clicked() {
 				_ = openPath(a.downloadDir)

@@ -28,6 +28,13 @@ pushes; CI does the rest. See [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - The application menu adds **Discover Torrents…** (`CmdOrCtrl+8`), and the
   keyboard shortcuts list covers it.
 
+### Changed
+
+- The Discover page now has its own search page, with a large field in the
+  middle of the page instead of a field in the top bar. Categories and example
+  searches sit beneath it, and the same field stays above the results after a
+  search.
+
 ## [0.2.0] - 2026-11-26
 
 ### Added

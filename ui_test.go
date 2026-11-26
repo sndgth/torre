@@ -228,6 +228,13 @@ func TestRenderPages(t *testing.T) {
 	a, _ := testApp(t)
 	for _, page := range []string{"downloads", "settings", "player", "stream", "sources", "discover"} {
 		a.page = page
+		if page == "discover" {
+			// The search page, without the detail panel of a selection
+			// made on another page.
+			a.torrents = nil
+			a.selectedIndex = -1
+			a.selectedHash = ""
+		}
 		a.editDownloadDir = a.downloadDir
 		a.editPlayback = "auto"
 		a.editAppearance = "dark"
@@ -279,6 +286,29 @@ func TestRenderDiscover(t *testing.T) {
 		}
 	}
 	f, err := os.Create("/tmp/torre-discover-results.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, tt.Image()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRenderDiscoverHome(t *testing.T) {
+	a, _ := testApp(t)
+	a.page = "discover"
+	a.torrents = nil
+	a.selectedIndex = -1
+	a.selectedHash = ""
+	tt := ui.NewTester(a.view, 1380, 880)
+	tt.SetDark(true)
+	for _, want := range []string{"DISCOVER THE PIRATE BAY", "Search every uploader", "All categories", "The Matrix", "Open The Pirate Bay"} {
+		if !tt.HasText(want) {
+			t.Fatalf("discover search page is missing %q: %v", want, tt.Texts())
+		}
+	}
+	f, err := os.Create("/tmp/torre-discover-home.png")
 	if err != nil {
 		t.Fatal(err)
 	}
