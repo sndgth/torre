@@ -30,6 +30,10 @@ pushes; CI does the rest. See [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
 ### Changed
 
+- **Auto is the default playback mode again.** On Linux it plays the original
+  file directly, avoiding an FFmpeg remux pass that competes with video
+  decoding. Remux stays available for containers the player cannot open. If a
+  release is choppy, Auto or Direct is the first thing to try.
 - The Discover page now has its own search page, with a large field in the
   middle of the page instead of a field in the top bar. Categories and example
   searches sit beneath it, and the same field stays above the results after a

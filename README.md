@@ -49,13 +49,14 @@ See [CHANGELOG.md](CHANGELOG.md) for the release history, and the
   The Pirate Bay, newest to oldest. Scraping walks each uploader's pages in that
   same order.
 - **Plays in the app.** MyGo's native video element uses AVFoundation on macOS,
-  Media Foundation on Windows and GStreamer on Linux. Remux is the default:
-  the video is copied into HLS and only the audio is re-encoded, so MKV and HEVC
-  play without a quality loss. Direct, Auto and Transcode are still available.
-  The stream URL can be copied into VLC. In full screen, the controls disappear
-  three seconds after playback starts and come back when the pointer moves or a
-  key is pressed. Full screen playback also keeps the display and the computer
-  from going to sleep until it stops or the window leaves full screen.
+  Media Foundation on Windows and GStreamer on Linux. Auto is the default: it
+  plays the original file on Linux, and picks direct play, remux or conversion
+  elsewhere. Remux copies the video into HLS and re-encodes only the audio for
+  containers the player cannot open. The stream URL can be copied into VLC. In
+  full screen, the controls disappear three seconds after playback starts and
+  come back when the pointer moves or a key is pressed. Full screen playback
+  also keeps the display and the computer from going to sleep until it stops or
+  the window leaves full screen.
 - **Shows the whole swarm.** The Downloads page has progress, download and
   upload speed, ETA, connected peers, seeders, pieces, per-file progress and a
   live peer table.
@@ -167,15 +168,19 @@ runs the unit tests; the opt-in live tests are described under
 
 ### Playback modes
 
-**Remux is the default.** The video is copied into HLS without re-encoding, so
-MKV and HEVC files play while only the audio is converted.
+**Auto is the default.** On Linux the original file plays directly with
+GStreamer, avoiding an FFmpeg pass. Elsewhere it picks direct play for MP4/MOV
+H.264, remux for other containers, and conversion for HEVC or AV1.
 
 | Mode | What it does |
 | --- | --- |
-| **Remux** | Copy the video into HLS, re-encode only the audio. Fast and lossless for the picture. |
 | **Auto** | Linux plays the original file with GStreamer. Elsewhere: direct for MP4/MOV H.264, remux for other containers, convert HEVC/AV1 to H.264. |
+| **Remux** | Copy the video into HLS, re-encode only the audio. Keeps the picture lossless, but uses FFmpeg and is heavier than direct play. |
 | **Direct** | Serve the original file. Best for VLC and players that support the container and codec. |
 | **Transcode** | Encode H.264/AAC for any system player. Slower and CPU-heavy. |
+
+If a release is choppy, try **Auto** or **Direct** before choosing a smaller or
+H.264 release: 10-bit HEVC decoding is heavy on older CPUs.
 
 If the in-app player cannot open a format, copy its stream URL and open it in
 VLC, or install FFmpeg and try again.
