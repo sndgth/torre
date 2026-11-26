@@ -16,6 +16,8 @@ pushes; CI does the rest. See [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-26
+
 ### Added
 
 - A **Sources** page that manages uploaders independently of Settings.
@@ -166,5 +168,6 @@ This release covers commits `d2080c3`, `a5a0b49`, `031ad91`, `85afabb` and
 
 [Keep a Changelog]: https://keepachangelog.com/en/1.1.0/
 [Semantic Versioning]: https://semver.org/spec/v2.0.0.html
-[Unreleased]: https://github.com/sndgth/torre/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/sndgth/torre/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/sndgth/torre/releases/tag/v0.2.0
 [0.1.0]: https://github.com/sndgth/torre/releases/tag/v0.1.0
