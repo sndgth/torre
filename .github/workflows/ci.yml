@@ -1,17 +1,22 @@
-name: Build
+name: CI
 
 on:
   push:
     branches: ["**"]
+    tags-ignore: ["v*"]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  linux:
-    name: Linux
+  test:
+    name: Test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +30,19 @@ jobs:
           sudo apt-get install -y libgtk-3-0 libgstreamer1.0-0 \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             gstreamer1.0-plugins-bad gstreamer1.0-libav
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt these files: $unformatted"
+            exit 1
+          fi
+      - name: Check the changelog has notes for the version
+        run: |
+          set -eu
+          version="$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mygo.json | head -n 1)"
+          scripts/changelog-section.sh "$version" | grep -q '[^[:space:]]' ||
+            { echo "::error::CHANGELOG.md has no notes for $version"; exit 1; }
       - name: Test
         run: go test ./...
       - name: Build the Linux app and packages

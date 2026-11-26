@@ -1,0 +1,149 @@
+name: Release
+
+# A pushed v* tag builds every platform and publishes the GitHub release.
+# scripts/release.sh makes the tag; run the same steps by hand with
+#   gh workflow run release.yml -f tag=v0.2.0
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to (re)publish, such as v0.2.0
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  verify:
+    name: Verify the tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install GTK and GStreamer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0 libgstreamer1.0-0 \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-libav
+      - name: Check the tag, the version and the changelog
+        id: version
+        run: |
+          set -eu
+          version="$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mygo.json | head -n 1)"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::mygo.json says $version but the tag is $TAG; tag the released version"
+            exit 1
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          scripts/changelog-section.sh "$version" | grep -q '[^[:space:]]' ||
+            { echo "::error::CHANGELOG.md has no notes for $version"; exit 1; }
+      - name: Test
+        run: go test ./...
+
+  build:
+    name: Build ${{ matrix.platform }}
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux/amd64
+            artifact: torre-linux-amd64
+            output: linux-amd64
+          - os: ubuntu-latest
+            platform: linux/arm64
+            artifact: torre-linux-arm64
+            output: linux-arm64
+          - os: macos-latest
+            platform: darwin/universal
+            artifact: torre-darwin-universal
+            output: darwin-universal
+          - os: windows-latest
+            platform: windows/amd64
+            artifact: torre-windows-amd64
+            output: windows-amd64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install GTK and GStreamer
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0 libgstreamer1.0-0 \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-libav
+      - name: Build the app and its installers
+        run: go tool mygo build -platform ${{ matrix.platform }}
+      - name: Upload the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: build/${{ matrix.output }}/
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+      - name: Download the builds
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Write SHA256SUMS
+        run: |
+          set -eu
+          cd dist
+          find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort | xargs sha256sum >SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          version="${{ needs.verify.outputs.version }}"
+          notes="$(scripts/changelog-section.sh "$version")"
+          prerelease=
+          case "$version" in
+          *-*) prerelease=--prerelease ;;
+          esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --title "Torre $version" --notes "$notes" $prerelease
+          else
+            gh release create "$TAG" dist/* --title "Torre $version" --notes "$notes" \
+              $prerelease --verify-tag
+          fi
+          echo "Published https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
