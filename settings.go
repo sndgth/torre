@@ -81,7 +81,7 @@ func (a *app) librarySettings(c *ui.Context, p palette) {
 }
 
 func (a *app) playbackSettings(c *ui.Context, p palette) {
-	settingsCard(c, p, "Playback", "Auto plays the original file on Linux and picks remux or conversion elsewhere. Remux copies the video into HLS and re-encodes only the audio; it is useful when the player cannot open the original container, but it works FFmpeg harder.", func() {
+	settingsCard(c, p, "Playback", "Remux is the default: it copies the video into HLS and re-encodes the audio for consistent playback. Auto plays the original file on Linux and picks remux or conversion elsewhere. Direct serves the file as it is.", func() {
 		ui.Row(c).Gap(14).Wrap().Children(func() {
 			ui.Column(c).Gap(4).Width(230).Children(func() {
 				ui.Text(c, "Playback mode").FontSize(11).TextColor(p.muted)

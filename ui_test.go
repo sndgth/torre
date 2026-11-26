@@ -118,11 +118,11 @@ func testApp(t *testing.T) (*app, *store.Store) {
 	return a, s
 }
 
-func TestDefaultPlaybackModeIsAuto(t *testing.T) {
+func TestDefaultPlaybackModeIsRemux(t *testing.T) {
 	a, _ := testApp(t)
 	a.loadSettings()
-	if a.playbackMode != stream.Auto {
-		t.Fatalf("playbackMode = %q, want %q", a.playbackMode, stream.Auto)
+	if a.playbackMode != stream.Remux {
+		t.Fatalf("playbackMode = %q, want %q", a.playbackMode, stream.Remux)
 	}
 }
 

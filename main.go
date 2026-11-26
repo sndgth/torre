@@ -184,7 +184,7 @@ func newApp() *app {
 		selectedIndex:    -1,
 		selectedHash:     "",
 		playerVolume:     1,
-		playbackMode:     stream.Auto,
+		playbackMode:     stream.Remux,
 		sourceKind:       scraper.KindPirateBay,
 		discoverSort:     scraper.SearchSortSeeders,
 		discoverPageNum:  1,
@@ -307,9 +307,9 @@ func (a *app) loadSettings() {
 	a.accentTheme = accentPresetFor(a.store.GetSetting(ctx, "accent", "pink")).id
 	a.downloadDir = a.store.GetSetting(ctx, "download_dir", filepath.Join(defDownloads, "Torre"))
 	a.ffmpeg = a.store.GetSetting(ctx, "ffmpeg", "")
-	a.playbackMode = stream.Mode(a.store.GetSetting(ctx, "playback_mode", string(stream.Auto)))
+	a.playbackMode = stream.Mode(a.store.GetSetting(ctx, "playback_mode", string(stream.Remux)))
 	if a.playbackMode == "" {
-		a.playbackMode = stream.Auto
+		a.playbackMode = stream.Remux
 	}
 	a.autoScrape = a.store.GetBool(ctx, "auto_scrape", true)
 	a.scrapePages = a.store.GetInt(ctx, "scrape_pages", 5)
