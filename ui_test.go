@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -126,6 +127,85 @@ func TestDefaultPlaybackModeIsRemux(t *testing.T) {
 	}
 }
 
+func TestScrapeScheduleLabelsRoundTrip(t *testing.T) {
+	for _, minutes := range []int{0, 30, 60, 180, 360, 720, 1440} {
+		label := scrapeScheduleLabel(minutes)
+		if got := scrapeScheduleMinutes(label); got != minutes {
+			t.Fatalf("scrapeScheduleMinutes(%q) = %d, want %d", label, got, minutes)
+		}
+	}
+	if got, want := len(scrapeScheduleLabels()), len(scrapeSchedules); got != want {
+		t.Fatalf("labels = %d, want %d", got, want)
+	}
+}
+
+func TestScheduleNextScrape(t *testing.T) {
+	a, _ := testApp(t)
+	a.scrapeInterval = 0
+	a.scheduleNextScrape()
+	if !a.nextScrapeAt.IsZero() {
+		t.Fatalf("next scrape = %v, want zero when the schedule is off", a.nextScrapeAt)
+	}
+	a.scrapeInterval = 60
+	a.stats.LastScrape = time.Now().Add(-10 * time.Minute)
+	a.scheduleNextScrape()
+	if until := time.Until(a.nextScrapeAt); until < 45*time.Minute || until > 55*time.Minute {
+		t.Fatalf("next scrape in %v, want about 50m", until)
+	}
+	a.stats.LastScrape = time.Now().Add(-2 * time.Hour)
+	a.scheduleNextScrape()
+	if time.Until(a.nextScrapeAt) > time.Minute {
+		t.Fatalf("an overdue schedule should be due now, got %v", a.nextScrapeAt)
+	}
+}
+
+func TestScheduledScrapeFiresWhenDue(t *testing.T) {
+	a, _ := testApp(t)
+	a.sources = nil // keep the test offline
+	a.scrapeInterval = 60
+	a.nextScrapeAt = time.Now().Add(-time.Minute)
+	a.scheduledScrapeTick()
+	if !strings.Contains(a.toast, "No sources enabled") {
+		t.Fatalf("scrape did not start when due: %q", a.toast)
+	}
+	if !a.nextScrapeAt.After(time.Now()) {
+		t.Fatalf("next scrape was not pushed out: %v", a.nextScrapeAt)
+	}
+	a.toast = ""
+	a.scheduledScrapeTick()
+	if a.toast != "" {
+		t.Fatalf("scrape fired again before the interval: %q", a.toast)
+	}
+}
+
+func TestScheduledScrapeOffDoesNothing(t *testing.T) {
+	a, _ := testApp(t)
+	a.sources = nil
+	a.scrapeInterval = 0
+	a.nextScrapeAt = time.Now().Add(-time.Minute)
+	a.scheduledScrapeTick()
+	if a.toast != "" {
+		t.Fatalf("scraped with the schedule off: %q", a.toast)
+	}
+}
+
+func scrollToLabel(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	var last ui.Rect
+	found := false
+	for i := 0; i < 80; i++ {
+		if r, ok := tt.Find(label); ok {
+			last, found = r, true
+			if r.Y >= 80 && r.Y+r.H <= 850 {
+				return
+			}
+		}
+		tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 100)
+		tt.Frame()
+	}
+	t.Fatalf("%q was not brought into view: found=%v last=%+v", label, found, last)
+}
+
 func TestAppearanceAppliesImmediately(t *testing.T) {
 	a, _ := testApp(t)
 	a.page = "settings"
@@ -134,8 +214,7 @@ func TestAppearanceAppliesImmediately(t *testing.T) {
 	a.editDownloadDir = a.downloadDir
 	tt := ui.NewTester(a.view, 1380, 880)
 	tt.SetDark(true)
-	tt.Scroll(700, 500, 0, 900)
-	tt.Frame()
+	scrollToLabel(t, tt, "Light")
 	if err := tt.Click("Light"); err != nil {
 		t.Fatal(err)
 	}
@@ -160,8 +239,7 @@ func TestAccentColorAppliesImmediately(t *testing.T) {
 	a.editDownloadDir = a.downloadDir
 	tt := ui.NewTester(a.view, 1380, 880)
 	tt.SetDark(true)
-	tt.Scroll(700, 500, 0, 1200)
-	tt.Frame()
+	scrollToLabel(t, tt, "Violet")
 	if err := tt.Click("Violet"); err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +254,7 @@ func TestAccentColorAppliesImmediately(t *testing.T) {
 	}
 }
 
-func TestPlayerBackReturnsToEmptyPage(t *testing.T) {
+func TestPlayerBackReturnsToPreviousPage(t *testing.T) {
 	a, _ := testApp(t)
 	pal := color.Palette{color.Black, color.White}
 	f1 := image.NewPaletted(image.Rect(0, 0, 2, 2), pal)
@@ -199,6 +277,7 @@ func TestPlayerBackReturnsToEmptyPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.page = "player"
+	a.playerReturn = "downloads"
 	a.player = pl
 	a.playTorrent = &store.Torrent{InfoHash: "1111111111111111111111111111111111111111", Title: "Test release"}
 	a.playFile = -1
@@ -216,11 +295,51 @@ func TestPlayerBackReturnsToEmptyPage(t *testing.T) {
 	if a.playTorrent != nil || a.player != nil {
 		t.Fatalf("player still open: torrent=%v player=%v", a.playTorrent, a.player)
 	}
-	if a.page != "player" {
-		t.Fatalf("page = %q, want player", a.page)
+	if a.page != "downloads" {
+		t.Fatalf("page = %q, want downloads", a.page)
 	}
-	if !tt.HasText("Nothing playing") {
-		t.Fatalf("player page did not show its empty state: %v", tt.Texts())
+	if tt.HasText("Nothing playing") {
+		t.Fatalf("player empty page was shown instead of the previous page: %v", tt.Texts())
+	}
+}
+
+func TestPlayerBackFallsBackToDashboard(t *testing.T) {
+	a, _ := testApp(t)
+	a.page = "player"
+	a.playerReturn = ""
+	a.closePlayer()
+	if a.page != "dashboard" {
+		t.Fatalf("page = %q, want dashboard", a.page)
+	}
+}
+
+func TestLeavingPlayerRemembersReturnPage(t *testing.T) {
+	a, _ := testApp(t)
+	tor := a.torrents[0]
+	a.page = "player"
+	a.playTorrent = &tor
+	a.playerReturn = "downloads"
+	a.goTo("watchlist")
+	if a.playerReturn != "watchlist" {
+		t.Fatalf("playerReturn = %q, want watchlist", a.playerReturn)
+	}
+}
+
+func TestSettingsShowsScrapeSchedule(t *testing.T) {
+	a, _ := testApp(t)
+	a.page = "settings"
+	a.editDownloadDir = a.downloadDir
+	a.editPlayback = playbackLabel(a.playbackMode)
+	a.editAppearance = a.appearance
+	a.editSchedule = scrapeScheduleLabel(60)
+	a.scrapeInterval = 60
+	a.nextScrapeAt = time.Now().Add(50 * time.Minute)
+	tt := ui.NewTester(a.view, 1380, 880)
+	tt.SetDark(true)
+	for _, want := range []string{"Scrape at startup", "Repeat while open", "Every hour", "Next scheduled scrape: in 49m"} {
+		if !tt.HasText(want) {
+			t.Fatalf("settings missing %q: %v", want, tt.Texts())
+		}
 	}
 }
 
@@ -480,17 +599,19 @@ func TestFullScreenControlsHideAndReturn(t *testing.T) {
 	}
 	// As if the pointer had rested for longer than the hide delay.
 	a.playerChromeAt = time.Now().Add(-time.Second)
+	a.touch()
 	tt.Frame()
 	if tt.HasText("12 peers") {
 		t.Fatalf("controls stayed after playback idle: %v", tt.Texts())
 	}
-	tt.Move(700, 400)
+	tt.MoveTo(ui.Point{X: 700, Y: 400})
 	tt.Frame()
 	if !tt.HasText("12 peers") {
 		t.Fatalf("controls did not return on pointer move: %v", tt.Texts())
 	}
 	// A key brings the controls back too.
 	a.playerChromeAt = time.Now().Add(-time.Second)
+	a.touch()
 	tt.Frame()
 	if tt.HasText("12 peers") {
 		t.Fatalf("controls stayed before a key: %v", tt.Texts())
@@ -512,5 +633,76 @@ func TestClickSelectsRow(t *testing.T) {
 	}
 	if a.selectedIndex < 0 || a.torrents[a.selectedIndex].Title != "Shetland" {
 		t.Fatalf("selected %d: %+v", a.selectedIndex, a.torrents)
+	}
+}
+
+func TestFreshArrivalsAppearAfterScrape(t *testing.T) {
+	a, _ := testApp(t)
+	a.page = "dashboard"
+	a.newSince = time.Now().Add(-time.Hour)
+	a.reload()
+	if a.newCount != 2 {
+		t.Fatalf("newCount = %d, want 2", a.newCount)
+	}
+	if len(a.newArrivals) != 2 {
+		t.Fatalf("newArrivals = %d, want 2", len(a.newArrivals))
+	}
+	tt := ui.NewTester(a.view, 1380, 880)
+	tt.SetDark(true)
+	tt.Frame()
+	for _, want := range []string{"Fresh from the scrape", "NEW", "2 new since your last visit"} {
+		if !tt.HasText(want) {
+			t.Fatalf("dashboard does not show %q; texts: %v", want, tt.Texts())
+		}
+	}
+}
+
+func TestLibrarySearchIsDebouncedAndFilters(t *testing.T) {
+	a, _ := testApp(t)
+	a.page = "search"
+	a.query = "reshetland"
+	a.onSearchChanged()
+	deadline := time.Now().Add(2 * time.Second)
+	for a.searchLoading && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if a.searchLoading {
+		t.Fatal("search did not finish")
+	}
+	if len(a.torrents) != 0 {
+		t.Fatalf("typo search returned %d rows", len(a.torrents))
+	}
+	a.query = "shetland"
+	a.onSearchChanged()
+	for a.searchLoading && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(a.torrents) != 1 || a.torrents[0].Title != "Shetland" {
+		t.Fatalf("search results = %+v", a.torrents)
+	}
+}
+
+func TestSearchFieldKeepsFocusWhileTyping(t *testing.T) {
+	a, _ := testApp(t)
+	a.page = "dashboard"
+	tt := ui.NewTester(a.view, 1380, 880)
+	tt.SetDark(true)
+	tt.Frame()
+	if err := tt.Click("Search the library"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("she")
+	if a.query != "she" {
+		t.Fatalf("query = %q after typing, want %q", a.query, "she")
+	}
+	// The debounced search result rebuilds the view; the field keeps focus.
+	a.touch()
+	tt.Frame()
+	tt.Type("tland")
+	if a.query != "shetland" {
+		t.Fatalf("query = %q after typing, want %q", a.query, "shetland")
+	}
+	if len(a.torrents) != 1 || a.torrents[0].Title != "Shetland" {
+		t.Fatalf("search results = %+v", a.torrents)
 	}
 }

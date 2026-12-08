@@ -2,9 +2,12 @@ package main
 
 import (
 	"fmt"
+	"io/fs"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/torre/app/internal/stream"
@@ -25,6 +28,22 @@ func bytes(n int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+// dirSize sums the bytes of the regular files under dir, so a removal can
+// say how much disk it freed.
+func dirSize(dir string) int64 {
+	var total int64
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
 }
 
 // age formats how long ago t was.
@@ -124,19 +143,19 @@ func cleanTitle(name string) string {
 }
 
 // pill is a small rounded label.
-func pill(c *ui.Context, text string, fg, bg ui.Color) ui.Element {
-	return ui.Row(c).Padding(3, 8).Radius(999).Background(bg).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, text).FontSize(10.5).Bold().TextColor(fg).SingleLine()
+func pill(text string, fg, bg style.Color) ui.Element {
+	return ui.Row().Style(style.Padding(3, 8), style.Radius(999), style.Background(bg), style.Align(style.Center)).Children(func() {
+		ui.Text(text).Style(style.FontSize(10.5), style.FontWeight(style.Bold), style.TextColor(fg), style.SingleLine(true))
 	})
 }
 
 // dot is a small colored circle.
-func dot(c *ui.Context, col ui.Color, size float32) ui.Element {
-	return ui.Box(c).Size(size, size).Radius(size / 2).Background(col).Shrink(0)
+func dot(col style.Color, size float32) ui.Element {
+	return ui.Box().Style(style.Width(size), style.Height(size)).Style(style.Radius(size/2), style.Background(col), style.NoShrink(true))
 }
 
 // healthColor is the color of a seeder count.
-func healthColor(p palette, seeders int) ui.Color {
+func healthColor(p palette, seeders int) style.Color {
 	switch {
 	case seeders >= 20:
 		return p.success
@@ -178,6 +197,50 @@ func playbackModeFromLabel(s string) stream.Mode {
 	default:
 		return stream.Auto
 	}
+}
+
+// scrapeSchedules lists the repeat intervals the Scraping settings offer, in
+// minutes. Zero turns scheduled scrapes off.
+var scrapeSchedules = []struct {
+	label   string
+	minutes int
+}{
+	{"Off", 0},
+	{"Every 30 minutes", 30},
+	{"Every hour", 60},
+	{"Every 3 hours", 180},
+	{"Every 6 hours", 360},
+	{"Every 12 hours", 720},
+	{"Every day", 1440},
+}
+
+// scrapeScheduleLabel names a schedule interval for the settings select.
+func scrapeScheduleLabel(minutes int) string {
+	for _, s := range scrapeSchedules {
+		if s.minutes == minutes {
+			return s.label
+		}
+	}
+	return scrapeSchedules[0].label
+}
+
+// scrapeScheduleMinutes reads the interval a settings label names.
+func scrapeScheduleMinutes(label string) int {
+	for _, s := range scrapeSchedules {
+		if s.label == label {
+			return s.minutes
+		}
+	}
+	return 0
+}
+
+// scrapeScheduleLabels lists the select's options.
+func scrapeScheduleLabels() []string {
+	labels := make([]string, 0, len(scrapeSchedules))
+	for _, s := range scrapeSchedules {
+		labels = append(labels, s.label)
+	}
+	return labels
 }
 
 // plural picks a singular or plural noun.

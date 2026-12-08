@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 
@@ -33,6 +34,10 @@ func (a *app) playRelease(t store.Torrent) {
 	if a.playSession != nil {
 		a.playSession.ClearStreamCache()
 	}
+	if a.page != "player" && a.page != "" {
+		// Closing the player comes back here.
+		a.playerReturn = a.page
+	}
 	a.page = "player"
 	a.playTorrent = &t
 	a.playError = ""
@@ -44,6 +49,8 @@ func (a *app) playRelease(t store.Torrent) {
 	a.playFile = -1
 	a.playURL = ""
 	a.playStarted = time.Now()
+	a.resetSubtitles()
+	a.subtitleErrOnce = false
 	a.resumeApplied = false
 	a.playResumeTo = 0
 	a.playerChromeAt = time.Time{}
@@ -88,6 +95,7 @@ func (a *app) playRelease(t store.Torrent) {
 			}
 			a.playFiles = files
 			a.playFile = file
+			a.loadSubtitleFiles(files, file)
 			a.playLoading = "Buffering…"
 			if total > 0 && t.Size == 0 {
 				t.Size = total
@@ -131,6 +139,7 @@ func (a *app) playRelease(t store.Torrent) {
 			a.playLoading = ""
 			a.playModeUsed = chosen
 			p.SetVolume(a.playerVolume).SetMuted(a.playerMuted)
+			go a.probeEmbeddedSubtitles(a.subtitleCtx, gen, a.stream.StreamURL(t.InfoHash, file))
 			if a.playResumeTo > 3 {
 				p.Seek(time.Duration(a.playResumeTo * float64(time.Second)))
 				a.resumeApplied = true
@@ -156,45 +165,46 @@ func (a *app) playFailed(gen int, title string, err error) {
 }
 
 // playerPage draws the video and its controls.
-func (a *app) playerPage(c *ui.Context, p palette, full bool) {
+func (a *app) playerPage(p palette, full bool) {
 	if a.page != "player" {
 		return
 	}
-	a.playerKeys(c)
+	a.playerKeys()
 	if a.playTorrent == nil {
-		a.playerEmpty(c, p)
+		a.playerEmpty(p)
 		return
 	}
 	if a.playLoading != "" && a.player == nil {
-		a.playerLoadingView(c, p)
+		a.playerLoadingView(p)
 		return
 	}
 	if a.playError != "" {
-		a.playerErrorView(c, p)
+		a.playerErrorView(p)
 		return
 	}
 	if a.player == nil {
-		a.playerLoadingView(c, p)
+		a.playerLoadingView(p)
 		return
 	}
 	pl := a.player
-	ui.Box(c).Fill().Background(ui.Hex("#000000")).Children(func() {
-		ui.Video(c, pl).Fill().Fit(ui.Contain).Label(a.playTorrent.Title)
+	ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000"))).Children(func() {
+		ui.Video(pl).Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(style.Fill)).Label(a.playTorrent.Title)
 		chrome := true
 		if full {
-			chrome = a.playerChrome(c, pl)
+			chrome = a.playerChrome(pl)
 		}
+		a.subtitleOverlay(pl, full, chrome)
 		if !pl.Ready() || pl.Buffering() {
-			ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Center().Gap(10).Children(func() {
-				ui.Spinner(c).FontSize(28).TextColor(p.accent2)
-				ui.Text(c, "Buffering…").FontSize(12).TextColor(ui.Hex("#d0d0d8"))
+			ui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
+				ui.Spinner().Style(style.FontSize(28), style.TextColor(p.accent2))
+				ui.Text("Buffering…").Style(style.FontSize(12), style.TextColor(style.Hex("#d0d0d8")))
 			})
 		}
 		if chrome {
 			if !full {
-				a.playerTopBar(c, p)
+				a.playerTopBar(p)
 			}
-			a.playerControls(c, p, full)
+			a.playerControls(p, full)
 		}
 	})
 }
@@ -206,20 +216,22 @@ const playerChromeHideDelay = 3 * time.Second
 // playerChrome reports whether the full screen controls show, and tracks
 // the pointer that brings them back. Over the video, a click shows the
 // controls when they are hidden and otherwise pauses or plays the video.
-func (a *app) playerChrome(c *ui.Context, pl *ui.VideoPlayer) bool {
-	track := ui.Box(c).Absolute().Top(0).Left(0).Right(0).Bottom(0)
-	x, y, over := track.PointerPosition()
-	if over {
+func (a *app) playerChrome(pl *ui.VideoPlayer) bool {
+	track := ui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Cursor(style.CursorDefault))
+	track.OnHover(func(in bool) {
+		if !in {
+			a.playerPointerKnown = false
+		}
+	})
+	track.OnPointerMove(func(x, y float32) {
 		if !a.playerPointerKnown || shifted(x-a.playerPointerX) || shifted(y-a.playerPointerY) {
 			a.showPlayerChrome()
 		}
 		a.playerPointerX, a.playerPointerY, a.playerPointerKnown = x, y, true
-	} else {
-		a.playerPointerKnown = false
-	}
+	})
 	visible := a.playerChromeVisible(pl)
-	track.Cursor(map[bool]ui.Cursor{true: ui.CursorDefault, false: ui.CursorNone}[visible])
-	if track.Clicked() {
+	track.OnClick(func() {
+		defer a.touch()
 		if !visible {
 			a.showPlayerChrome()
 		} else if pl.Playing() {
@@ -228,7 +240,7 @@ func (a *app) playerChrome(c *ui.Context, pl *ui.VideoPlayer) bool {
 			pl.Play()
 		}
 		a.showPlayerChrome()
-	}
+	})
 	return visible
 }
 
@@ -236,7 +248,7 @@ func (a *app) playerChrome(c *ui.Context, pl *ui.VideoPlayer) bool {
 // the video loads, buffers, pauses or a dialog is open, and for a moment
 // after the pointer moved while it plays.
 func (a *app) playerChromeVisible(pl *ui.VideoPlayer) bool {
-	if a.modeOpen || !pl.Ready() || pl.Buffering() || !pl.Playing() {
+	if a.modeOpen || a.subtitleOpen || !pl.Ready() || pl.Buffering() || !pl.Playing() {
 		a.playerChromeAt = time.Time{}
 		return true
 	}
@@ -250,6 +262,7 @@ func (a *app) playerChromeVisible(pl *ui.VideoPlayer) bool {
 // for a moment.
 func (a *app) showPlayerChrome() {
 	a.playerChromeAt = time.Now().Add(playerChromeHideDelay)
+	a.touch()
 }
 
 // updateKeepAwake keeps the display and the computer awake while a video
@@ -278,7 +291,7 @@ func (a *app) releaseKeepAwake() {
 func shifted(d float32) bool { return d > 1 || d < -1 }
 
 // playerKeys handles the player's keyboard shortcuts.
-func (a *app) playerKeys(c *ui.Context) {
+func (a *app) playerKeys() {
 	if a.player == nil {
 		return
 	}
@@ -290,30 +303,41 @@ func (a *app) playerKeys(c *ui.Context) {
 		}
 		a.showPlayerChrome()
 	}
-	c.OnWindowShortcut(0, ui.KeySpace, toggle)
-	c.OnWindowShortcut(0, ui.KeyK, toggle)
-	c.OnWindowShortcut(0, ui.KeyM, func() {
+	a.shortcut(0, ui.KeySpace, toggle)
+	a.shortcut(0, ui.KeyK, toggle)
+	a.shortcut(0, ui.KeyM, func() {
 		a.setMuted(!a.playerMuted)
 		a.showPlayerChrome()
 	})
-	c.OnWindowShortcut(0, ui.KeyF, func() {
+	a.shortcut(0, ui.KeyC, func() {
+		a.toggleSubtitles()
+		a.showPlayerChrome()
+	})
+	a.shortcut(0, ui.KeyF, func() {
 		a.win.ToggleFullScreen()
 		a.showPlayerChrome()
 	})
-	c.OnWindowShortcut(0, ui.KeyLeft, func() {
+	a.shortcut(0, ui.KeyLeft, func() {
 		a.seekBy(-playerSeekStep)
 		a.showPlayerChrome()
 	})
-	c.OnWindowShortcut(0, ui.KeyRight, func() {
+	a.shortcut(0, ui.KeyRight, func() {
 		a.seekBy(playerSeekStep)
 		a.showPlayerChrome()
 	})
-	c.OnWindowShortcut(0, ui.KeyEscape, func() {
+	a.shortcut(0, ui.KeyEscape, func() {
 		if a.win.IsFullScreen() {
 			a.win.SetFullScreen(false)
 		} else {
 			a.requestPlayerBack()
 		}
+	})
+}
+
+func (a *app) shortcut(mods ui.Modifiers, key ui.Key, fn func()) {
+	ui.Shortcut(mods, key, func() {
+		fn()
+		a.touch()
 	})
 }
 
@@ -325,6 +349,7 @@ func (a *app) seekBy(seconds float64) {
 		return
 	}
 	pos := a.player.Position().Seconds() + seconds
+	a.seekSig.Set(pos)
 	if pos < 0 {
 		pos = 0
 	}
@@ -340,16 +365,19 @@ func (a *app) setMuted(m bool) {
 }
 
 // playerTopBar shows the title and the stream's health over the video.
-func (a *app) playerTopBar(c *ui.Context, p palette) {
-	bar := c.TitleBar()
-	ui.Row(c).Absolute().Top(14).Left(16).Right(16+bar.Right).Height(54).Padding(0, 8).Gap(10).
-		AlignItems(ui.Center).Radius(13).Background(ui.RGBA(8, 8, 12, 0.72)).Border(1, ui.RGBA(255, 255, 255, 0.08)).
+func (a *app) playerTopBar(p palette) {
+	c := ui.Current()
+	bar := c.TitleBar().Get()
+	ui.Row().Style(style.Position(style.Absolute), style.Top(14), style.Left(16), style.Right(16+bar.Right), style.Height(54), style.Padding(0, 8), style.Gap(10), style.Align(style.Center), style.Radius(13), style.Background(style.RGBA(8, 8, 12, 0.72)), style.BorderWidth(1), style.BorderColor(style.RGBA(255, 255, 255, 0.08))).
 		Children(func() {
-			if b := darkIcon(c, "player-back", "arrow-left", "Back"); b.Clicked() {
+			var b ui.Element
+			b = darkIcon("player-back", "arrow-left", "Back")
+			b.OnClick(func() {
+				defer a.touch()
 				a.requestPlayerBack()
-			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Text(c, a.playTorrent.Title).FontSize(13).Bold().TextColor(ui.Hex("#f4f4f7")).SingleLine()
+			})
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+				ui.Text(a.playTorrent.Title).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(style.Hex("#f4f4f7")), style.SingleLine(true))
 				meta := []string{}
 				if a.playStatus.Peers > 0 {
 					meta = append(meta, fmt.Sprintf("%d peers", a.playStatus.Peers))
@@ -365,7 +393,7 @@ func (a *app) playerTopBar(c *ui.Context, p palette) {
 				if a.playFile >= 0 && a.playFile < len(a.playFiles) {
 					meta = append(meta, a.playFiles[a.playFile].Path)
 				}
-				ui.Text(c, strings.Join(meta, " · ")).FontSize(10).TextColor(ui.Hex("#a8a8b4")).SingleLine()
+				ui.Text(strings.Join(meta, " · ")).Style(style.FontSize(10), style.TextColor(style.Hex("#a8a8b4")), style.SingleLine(true))
 			})
 			mode := "Direct"
 			switch a.playModeUsed {
@@ -374,21 +402,25 @@ func (a *app) playerTopBar(c *ui.Context, p palette) {
 			case stream.Transcode:
 				mode = "H.264"
 			}
-			pill(c, mode, p.accent3, p.accent3.Alpha(0.18))
+			pill(mode, p.accent3, p.accent3.Alpha(0.18))
 			if a.playWarning != "" {
-				if b := darkIcon(c, "player-warn", "alert", a.playWarning); b.Clicked() {
+				b = darkIcon("player-warn", "alert", a.playWarning)
+				b.OnClick(func() {
+					defer a.touch()
 					a.notify(a.playWarning)
-				}
+				})
 			}
-			if b := darkIcon(c, "player-copy", "copy", "Copy stream URL for VLC"); b.Clicked() {
-				c.WriteClipboard(a.playURL)
+			b = darkIcon("player-copy", "copy", "Copy stream URL for VLC")
+			b.OnClick(func() {
+				defer a.touch()
+				c.Clipboard().SetText(a.playURL)
 				a.notify("Stream URL copied — paste it into VLC or another player")
-			}
+			})
 		})
 }
 
 // playerControls is the transport under the video.
-func (a *app) playerControls(c *ui.Context, p palette, full bool) {
+func (a *app) playerControls(p palette, full bool) {
 	pl := a.player
 	dur := pl.Duration().Seconds()
 	pos := a.playerSeek
@@ -399,51 +431,56 @@ func (a *app) playerControls(c *ui.Context, p palette, full bool) {
 	// rather than pinned to its end.
 	sliderMax := max(dur, pos+1, 1)
 	bottom := float32(16)
-	panel := ui.Column(c).Absolute().Left(16).Right(16).Bottom(bottom)
+	panel := ui.Column().Style(style.Position(style.Absolute), style.Left(16), style.Right(16), style.Bottom(bottom))
 	if full {
-		// The pointer resting on the controls keeps them up, rather than
-		// letting them vanish under it.
-		if _, _, over := panel.PointerPosition(); over {
-			a.showPlayerChrome()
-		}
+		panel.OnPointerMove(func(x, y float32) { a.showPlayerChrome() })
 	}
-	panel.Padding(10, 14).Radius(14).
-		Background(ui.RGBA(8, 8, 12, 0.86)).Border(1, ui.RGBA(255, 255, 255, 0.09)).
-		Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.35)).Gap(6).Children(func() {
-		ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, clock(pos)).FontSize(10.5).TextColor(ui.Hex("#b8b8c4")).FontFeatures("tnum").Width(44).TextAlign(ui.End)
-			slider := ui.Slider(c, &pos, 0, sliderMax).Grow(1).Label("Position")
-			if slider.Changed() {
-				a.seeking = true
-				a.playerSeek = pos
-				pl.Seek(time.Duration(pos * float64(time.Second)))
-				a.seeking = false
-			}
-			ui.Text(c, clock(pl.Duration().Seconds())).FontSize(10.5).TextColor(ui.Hex("#b8b8c4")).FontFeatures("tnum").Width(44)
+	panel.Style(style.Padding(10, 14), style.Radius(14), style.Background(style.RGBA(8, 8, 12, 0.86)), style.BorderWidth(1), style.BorderColor(style.RGBA(255, 255, 255, 0.09)), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: 0, Color: style.RGBA(0, 0, 0, 0.35)}), style.Gap(6)).Children(func() {
+		ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+			ui.Text(clock(pos)).Style(style.FontSize(10.5), style.TextColor(style.Hex("#b8b8c4")), style.FontFeatures("tnum"), style.Width(44), style.TextAlign(style.End))
+			ui.Slider(a.seekSig, 0, sliderMax).OnChange(func() {
+				p := a.seekSig.Peek()
+				a.playerSeek = p
+				pl.Seek(time.Duration(p * float64(time.Second)))
+			}).Style(style.Grow(1)).Label("Position")
+			ui.Text(clock(pl.Duration().Seconds())).Style(style.FontSize(10.5), style.TextColor(style.Hex("#b8b8c4")), style.FontFeatures("tnum"), style.Width(44))
 		})
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			if b := darkIcon(c, "player-rewind", "skip-back", fmt.Sprintf("Rewind %d seconds", playerSeekStep)); b.Clicked() {
+		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			var b ui.Element
+			b = darkIcon("player-rewind", "skip-back", fmt.Sprintf("Rewind %d seconds", playerSeekStep))
+			b.OnClick(func() {
+				defer a.touch()
 				a.seekBy(-playerSeekStep)
-			}
-			if b := darkIcon(c, "player-play", playPauseIcon(pl.Playing()), playPauseLabel(pl.Playing())); b.Clicked() {
+			})
+			b = darkIcon("player-play", playPauseIcon(pl.Playing()), playPauseLabel(pl.Playing()))
+			b.OnClick(func() {
+				defer a.touch()
 				if pl.Playing() {
 					pl.Pause()
 				} else {
 					pl.Play()
 				}
-			}
-			if b := darkIcon(c, "player-forward", "skip-forward", fmt.Sprintf("Fast forward %d seconds", playerSeekStep)); b.Clicked() {
+			})
+			b = darkIcon("player-forward", "skip-forward", fmt.Sprintf("Fast forward %d seconds", playerSeekStep))
+			b.OnClick(func() {
+				defer a.touch()
 				a.seekBy(playerSeekStep)
-			}
+			})
 			// Volume.
-			ui.Icon(c, icons[volumeIcon(a.playerMuted, a.playerVolume)]).FontSize(15).TextColor(ui.Hex("#c8c8d2"))
-			vol := a.playerVolume
-			if ui.Slider(c, &vol, 0, 1).Width(84).Label("Volume").Changed() {
+			ui.Icon(icons[volumeIcon(a.playerMuted, a.playerVolume)]).Style(style.FontSize(15), style.TextColor(style.Hex("#c8c8d2")))
+			ui.Slider(a.volumeSig, 0, 1).OnChange(func() {
+				vol := a.volumeSig.Peek()
 				a.playerVolume = vol
 				a.playerMuted = vol == 0
 				pl.SetVolume(vol).SetMuted(a.playerMuted)
-			}
-			ui.Spacer(c)
+			}).Style(style.Width(84)).Label("Volume")
+			b = a.subtitleButton()
+			b.OnClick(func() {
+				defer a.touch()
+				a.subtitleOpen = true
+				a.showPlayerChrome()
+			})
+			ui.Spacer()
 			stats := []string{}
 			if a.playStatus.Peers > 0 {
 				stats = append(stats, fmt.Sprintf("%d peers", a.playStatus.Peers))
@@ -455,21 +492,26 @@ func (a *app) playerControls(c *ui.Context, p palette, full bool) {
 				stats = append(stats, fmt.Sprintf("%d seeders", a.playStatus.Seeders))
 			}
 			if len(stats) > 0 {
-				ui.Text(c, strings.Join(stats, " · ")).FontSize(10).TextColor(ui.Hex("#8f8f9d")).SingleLine()
+				ui.Text(strings.Join(stats, " · ")).Style(style.FontSize(10), style.TextColor(style.Hex("#8f8f9d")), style.SingleLine(true))
 			}
-			if b := darkIcon(c, "player-mode", "settings", "Playback mode"); b.Clicked() {
+			b = darkIcon("player-mode", "settings", "Playback mode")
+			b.OnClick(func() {
+				defer a.touch()
 				a.modeOpen = true
-			}
-			if b := darkIcon(c, "player-full", "maximize", "Full screen"); b.Clicked() {
+			})
+			b = darkIcon("player-full", "maximize", "Full screen")
+			b.OnClick(func() {
+				defer a.touch()
 				a.win.ToggleFullScreen()
-			}
-			if b := darkIcon(c, "player-stop", "x", "Stop"); b.Clicked() {
-				a.stopPlayer()
-				a.goTo("dashboard")
-			}
+			})
+			b = darkIcon("player-stop", "x", "Stop")
+			b.OnClick(func() {
+				defer a.touch()
+				a.requestPlayerBack()
+			})
 		})
 		if !full {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				if len(a.playFiles) > 1 {
 					fileLabels := make([]string, 0, len(a.playFiles))
 					fileIndexes := make([]int, 0, len(a.playFiles))
@@ -483,20 +525,22 @@ func (a *app) playerControls(c *ui.Context, p palette, full bool) {
 					if a.playFile >= 0 && a.playFile < len(a.playFiles) {
 						sel = baseName(a.playFiles[a.playFile].Path)
 					}
-					if ui.Select(c, &sel, fileLabels).Width(250).Label("File").Changed() {
+					selSig := ui.NewSignal(sel)
+					ui.Select(selSig, fileLabels).OnChange(func() {
 						for i, label := range fileLabels {
-							if label == sel {
+							if label == selSig.Peek() {
 								a.switchFile(fileIndexes[i])
 								break
 							}
 						}
-					}
+					}).Style(style.Width(250)).Label("File")
 				}
-				ui.Spacer(c)
+				ui.Spacer()
 				mode := playbackLabel(a.playbackMode)
-				if ui.Select(c, &mode, playbackOptions()).Width(120).Label("Playback mode").Changed() {
-					a.setPlaybackMode(playbackModeFromLabel(mode))
-				}
+				modeSig := ui.NewSignal(mode)
+				ui.Select(modeSig, playbackOptions()).OnChange(func() {
+					a.setPlaybackMode(playbackModeFromLabel(modeSig.Peek()))
+				}).Style(style.Width(120)).Label("Playback mode")
 			})
 		}
 	})
@@ -524,16 +568,10 @@ func volumeIcon(muted bool, v float64) string {
 }
 
 // darkIcon is an icon button for the player's dark chrome.
-func darkIcon(c *ui.Context, key, name, label string) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Size(34, 34).Radius(9).Label(label).Tooltip(label).Cursor(ui.CursorPointer)
-	if b.Hovered() {
-		b.Background(ui.RGBA(255, 255, 255, 0.10))
-	}
-	if b.Pressed() {
-		b.Background(ui.RGBA(255, 255, 255, 0.16))
-	}
+func darkIcon(key, name, label string) ui.Element {
+	b := ui.ButtonBase().Key(key).Style(style.Width(34), style.Height(34), style.Radius(9), style.Cursor(style.CursorPointer), style.Hover(style.Background(style.RGBA(255, 255, 255, 0.10))), style.Pressed(style.Background(style.RGBA(255, 255, 255, 0.16)))).Label(label).Tooltip(label)
 	b.Children(func() {
-		ui.Icon(c, icons[name]).FontSize(17).TextColor(ui.Hex("#f0f0f5"))
+		ui.Icon(icons[name]).Style(style.FontSize(17), style.TextColor(style.Hex("#f0f0f5")))
 	})
 	return b
 }
@@ -591,6 +629,18 @@ func (a *app) requestPlayerBack() {
 	}
 }
 
+// closePlayer stops the player and returns to the page playback started
+// from, or to the Dashboard when it started from the empty player.
+func (a *app) closePlayer() {
+	page := a.playerReturn
+	if page == "" || page == "player" {
+		page = "dashboard"
+	}
+	a.stopPlayer()
+	a.playerReturn = ""
+	a.goTo(page)
+}
+
 // stopPlayer closes the player and remembers the position.
 func (a *app) stopPlayer() {
 	a.savePlayback()
@@ -614,86 +664,103 @@ func (a *app) stopPlayer() {
 	a.playURL = ""
 	a.playerChromeAt = time.Time{}
 	a.playerPointerKnown = false
+	a.subtitleOpen = false
+	a.playerReturn = ""
+	a.resetSubtitles()
 }
 
 // playerEmpty is the player before anything plays.
-func (a *app) playerEmpty(c *ui.Context, p palette) {
-	ui.Column(c).Fill().Center().Padding(32).Gap(14).Children(func() {
-		ui.Box(c).Size(74, 74).Radius(22).Gradient(p.accent, p.accent2, 135).Center().Children(func() {
-			ui.Icon(c, icons["play"]).FontSize(30).TextColor(p.onAccent)
+func (a *app) playerEmpty(p palette) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(32), style.Gap(14)).Children(func() {
+		ui.Box().Style(style.Width(74), style.Height(74)).Style(style.Radius(22), ui.GradientFill(ui.LinearGradient{From: p.accent, To: p.accent2, Angle: 135}), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Icon(icons["play"]).Style(style.FontSize(30), style.TextColor(p.onAccent))
 		})
-		ui.Text(c, "Nothing playing").FontSize(22).Bold().TextColor(p.text)
-		ui.Text(c, "Pick a release from the dashboard, or resume one below. It plays while it downloads, and stays on disk if you keep it.").
-			FontSize(12.5).TextColor(p.muted).MaxWidth(480).TextAlign(ui.Center).Wrap()
+		ui.Text("Nothing playing").Style(style.FontSize(22), style.FontWeight(style.Bold), style.TextColor(p.text))
+		ui.Text("Pick a release from the dashboard, or resume one below. It plays while it downloads, and stays on disk if you keep it.").
+			Style(style.FontSize(12.5), style.TextColor(p.muted), style.MaxWidth(480), style.TextAlign(style.Center))
 		if len(a.continueWatching) > 0 {
-			sectionHeading(c, p, "Continue watching", "")
-			ui.ScrollHorizontal(c).Children(func() {
-				ui.Row(c).Gap(10).Children(func() {
+			sectionHeading(p, "Continue watching", "")
+			ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX)).Children(func() {
+				ui.Row().Style(style.Gap(10)).Children(func() {
 					for i := range a.continueWatching {
-						a.continueCard(c, p, a.continueWatching[i])
+						a.continueCard(p, a.continueWatching[i])
 					}
 				})
 			})
 		} else {
-			if b := accentButton(c, p, "player-empty-browse", "home", "Browse the library"); b.Clicked() {
+			b := accentButton(p, "player-empty-browse", "home", "Browse the library")
+			b.OnClick(func() {
+				defer a.touch()
 				a.goTo("dashboard")
-			}
+			})
 		}
 	})
 }
 
 // playerLoadingView shows what the player is waiting for.
-func (a *app) playerLoadingView(c *ui.Context, p palette) {
-	ui.Column(c).Fill().Center().Gap(12).Padding(40).Children(func() {
-		ui.Spinner(c).FontSize(30).TextColor(p.accent2)
-		ui.Text(c, a.playLoading).FontSize(14).TextColor(p.text)
+func (a *app) playerLoadingView(p palette) {
+	c := ui.Current()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(12), style.Padding(40)).Children(func() {
+		ui.Spinner().Style(style.FontSize(30), style.TextColor(p.accent2))
+		ui.Text(a.playLoading).Style(style.FontSize(14), style.TextColor(p.text))
 		if a.playTorrent != nil {
-			ui.Text(c, a.playTorrent.Title).FontSize(11).TextColor(p.faint).MaxWidth(520).TextAlign(ui.Center).Wrap()
+			ui.Text(a.playTorrent.Title).Style(style.FontSize(11), style.TextColor(p.faint), style.MaxWidth(520), style.TextAlign(style.Center))
 		}
 		if a.playStatus.Peers > 0 || a.playStatus.DownloadRate > 0 {
-			ui.Textf(c, "%d peers · %s/s · %d seeders", a.playStatus.Peers, bytes(int64(a.playStatus.DownloadRate)), a.playStatus.Seeders).
-				FontSize(10.5).TextColor(p.faint)
+			ui.Textf("%d peers · %s/s · %d seeders", a.playStatus.Peers, bytes(int64(a.playStatus.DownloadRate)), a.playStatus.Seeders).
+				Style(style.FontSize(10.5), style.TextColor(p.faint))
 		}
-		ui.Row(c).Gap(8).MarginY(6).Children(func() {
-			if b := textButton(c, p, "pl-cancel", "x", "Cancel"); b.Clicked() {
-				a.stopPlayer()
-				a.goTo("dashboard")
-			}
-			if b := textButton(c, p, "pl-copy", "copy", "Copy stream URL"); b.Clicked() {
+		ui.Row().Style(style.Gap(8), style.Margin(6, 0, 6, 0)).Children(func() {
+			var b ui.Element
+			b = textButton(p, "pl-cancel", "x", "Cancel")
+			b.OnClick(func() {
+				defer a.touch()
+				a.requestPlayerBack()
+			})
+			b = textButton(p, "pl-copy", "copy", "Copy stream URL")
+			b.OnClick(func() {
+				defer a.touch()
 				if a.playTorrent != nil {
-					c.WriteClipboard(a.stream.StreamURL(a.playTorrent.InfoHash, max(0, a.playFile)))
+					c.Clipboard().SetText(a.stream.StreamURL(a.playTorrent.InfoHash, max(0, a.playFile)))
 					a.notify("Stream URL copied")
 				}
-			}
+			})
 		})
 	})
 }
 
 // playerErrorView shows a playback error and ways around it.
-func (a *app) playerErrorView(c *ui.Context, p palette) {
-	ui.Column(c).Fill().Center().Gap(12).Padding(40).Children(func() {
-		ui.Box(c).Size(52, 52).Radius(16).Background(p.danger.Alpha(0.15)).Center().Children(func() {
-			ui.Icon(c, icons["alert"]).FontSize(24).TextColor(p.danger)
+func (a *app) playerErrorView(p palette) {
+	c := ui.Current()
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(12), style.Padding(40)).Children(func() {
+		ui.Box().Style(style.Width(52), style.Height(52)).Style(style.Radius(16), style.Background(p.danger.Alpha(0.15)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Icon(icons["alert"]).Style(style.FontSize(24), style.TextColor(p.danger))
 		})
-		ui.Text(c, "This stream would not play").FontSize(19).Bold().TextColor(p.text)
-		ui.Text(c, a.playError).FontSize(11.5).TextColor(p.muted).MaxWidth(600).TextAlign(ui.Center).Wrap()
-		ui.Text(c, "The original file is often MKV or HEVC. Install FFmpeg and Torre remuxes or converts it automatically, or copy the stream URL into VLC.").
-			FontSize(11).TextColor(p.faint).MaxWidth(580).TextAlign(ui.Center).Wrap()
-		ui.Row(c).Gap(8).MarginY(6).Children(func() {
-			if b := accentButton(c, p, "pe-retry", "refresh", "Try direct"); b.Clicked() {
+		ui.Text("This stream would not play").Style(style.FontSize(19), style.FontWeight(style.Bold), style.TextColor(p.text))
+		ui.Text(a.playError).Style(style.FontSize(11.5), style.TextColor(p.muted), style.MaxWidth(600), style.TextAlign(style.Center))
+		ui.Text("The original file is often MKV or HEVC. Install FFmpeg and Torre remuxes or converts it automatically, or copy the stream URL into VLC.").
+			Style(style.FontSize(11), style.TextColor(p.faint), style.MaxWidth(580), style.TextAlign(style.Center))
+		ui.Row().Style(style.Gap(8), style.Margin(6, 0, 6, 0)).Children(func() {
+			var b ui.Element
+			b = accentButton(p, "pe-retry", "refresh", "Try direct")
+			b.OnClick(func() {
+				defer a.touch()
 				a.playbackMode = stream.Direct
 				a.playTorrentNow()
-			}
-			if b := textButton(c, p, "pe-copy", "copy", "Copy stream URL"); b.Clicked() {
+			})
+			b = textButton(p, "pe-copy", "copy", "Copy stream URL")
+			b.OnClick(func() {
+				defer a.touch()
 				if a.playTorrent != nil {
-					c.WriteClipboard(a.stream.StreamURL(a.playTorrent.InfoHash, max(0, a.playFile)))
+					c.Clipboard().SetText(a.stream.StreamURL(a.playTorrent.InfoHash, max(0, a.playFile)))
 					a.notify("Stream URL copied — paste it into VLC")
 				}
-			}
-			if b := textButton(c, p, "pe-back", "arrow-left", "Back"); b.Clicked() {
-				a.stopPlayer()
-				a.goTo("dashboard")
-			}
+			})
+			b = textButton(p, "pe-back", "arrow-left", "Back")
+			b.OnClick(func() {
+				defer a.touch()
+				a.requestPlayerBack()
+			})
 		})
 	})
 }

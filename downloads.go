@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/torre/app/internal/media"
@@ -13,7 +14,7 @@ import (
 )
 
 // downloadsPage is the download manager: progress, peers and files.
-func (a *app) downloadsPage(c *ui.Context, p palette) {
+func (a *app) downloadsPage(p palette) {
 	var active, done int
 	var down, up float64
 	for _, d := range a.downloads {
@@ -30,37 +31,40 @@ func (a *app) downloadsPage(c *ui.Context, p palette) {
 	if a.selectedDownload == "" && len(a.downloads) > 0 {
 		a.selectedDownload = a.downloads[0].InfoHash
 	}
-	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(22, 26, 30, 26).Gap(14).Children(func() {
-				ui.Row(c).Gap(10).Children(func() {
-					statCard(c, p, "Active", count(active), "downloading or paused", p.accent)
-					statCard(c, p, "Down speed", bytes(int64(down))+"/s", "from all torrents", p.accent3)
-					statCard(c, p, "Up speed", bytes(int64(up))+"/s", "shared with peers", p.success)
-					statCard(c, p, "Completed", count(done), "kept in the library", ui.Hex("#a78bfa"))
+	ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+		ui.ScrollView().Style(style.Grow(1)).Children(func() {
+			ui.Column().Style(style.Padding(22, 26, 30, 26), style.Gap(14)).Children(func() {
+				ui.Row().Style(style.Gap(10)).Children(func() {
+					statCard(p, "Active", count(active), "downloading or paused", p.accent)
+					statCard(p, "Down speed", bytes(int64(down))+"/s", "from all torrents", p.accent3)
+					statCard(p, "Up speed", bytes(int64(up))+"/s", "shared with peers", p.success)
+					statCard(p, "Completed", count(done), "kept in the library", style.Hex("#a78bfa"))
 				})
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Segmented(c, &a.downloadTab, "Active", "Completed", "All").Width(280)
-					ui.Spacer(c)
-					ui.Textf(c, "%s in %s", count(len(a.downloads)), a.downloadDir).FontSize(10.5).TextColor(p.faint).SingleLine()
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					tab := ui.NewSignal(a.downloadTab)
+					ui.Segmented(tab, "Active", "Completed", "All").Style(style.Width(280)).OnChange(func() { a.downloadTab = tab.Peek() })
+					ui.Spacer()
+					ui.Textf("%s in %s", count(len(a.downloads)), a.downloadDir).Style(style.FontSize(10.5), style.TextColor(p.faint), style.SingleLine(true))
 				})
 				rows := a.filteredDownloads()
 				if len(rows) == 0 {
-					emptyState(c, p, "download", "No downloads yet", "Pick a release and press Download. Torre then shows every peer, piece and file while it fetches the media.", func() {
-						if b := accentButton(c, p, "dl-empty-browse", "home", "Browse the library"); b.Clicked() {
+					emptyState(p, "download", "No downloads yet", "Pick a release and press Download. Torre then shows every peer, piece and file while it fetches the media.", func() {
+						b := accentButton(p, "dl-empty-browse", "home", "Browse the library")
+						b.OnClick(func() {
+							defer a.touch()
 							a.goTo("dashboard")
-						}
+						})
 					})
 					return
 				}
-				ui.Row(c).Fill().Gap(14).AlignItems(ui.Start).Children(func() {
-					ui.Column(c).Grow(1).MinWidth(0).Gap(8).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(14), style.Align(style.Start)).Children(func() {
+					ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(8)).Children(func() {
 						for _, d := range rows {
-							a.downloadCard(c, p, d)
+							a.downloadCard(p, d)
 						}
 					})
 					if a.selectedDownload != "" && a.rowWidth > 1220 {
-						a.downloadDetail(c, p)
+						a.downloadDetail(p)
 					}
 				})
 			})
@@ -87,23 +91,20 @@ func (a *app) filteredDownloads() []store.Download {
 }
 
 // downloadCard is one line of the download manager.
-func (a *app) downloadCard(c *ui.Context, p palette, d store.Download) {
+func (a *app) downloadCard(p palette, d store.Download) {
 	st := a.downloadStatuses[d.InfoHash]
 	progress := st.Progress
 	if d.State == "done" {
 		progress = 1
 	}
 	selected := a.selectedDownload == d.InfoHash
-	card := ui.ButtonBase(c.Key("dl-card-"+d.InfoHash)).Height(72).Radius(12).
-		Border(1, p.border).Label(d.Name).Cursor(ui.CursorPointer)
-	switch {
-	case selected:
-		card.Background(p.selection).BorderColor(p.accent.Alpha(0.5))
-	case card.Hovered():
-		card.Background(p.surface2)
-	default:
-		card.Background(p.surface)
+	cardAttrs := []style.Attr{style.Height(72), style.Radius(12), style.BorderWidth(1), style.Cursor(style.CursorPointer)}
+	if selected {
+		cardAttrs = append(cardAttrs, style.Background(p.selection), style.BorderColor(p.accent.Alpha(0.5)))
+	} else {
+		cardAttrs = append(cardAttrs, style.Background(p.surface), style.BorderColor(p.border), style.Hover(style.Background(p.surface2)))
 	}
+	card := ui.ButtonBase().Key("dl-card-" + d.InfoHash).Style(cardAttrs...).Label(d.Name)
 	col := p.faint
 	state := "Queued"
 	switch d.State {
@@ -116,16 +117,16 @@ func (a *app) downloadCard(c *ui.Context, p palette, d store.Download) {
 	case "error":
 		col, state = p.danger, "Error"
 	}
-	clicked := card.Clicked()
+	card.OnClick(func() { a.selectedDownload = d.InfoHash })
 	card.Children(func() {
-		ui.Row(c).Fill().Padding(0, 14).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Width(4).Height(36).Radius(2).Background(col).Shrink(0)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(5).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, d.Name).FontSize(12.5).Bold().TextColor(p.text).Grow(1).SingleLine().MinWidth(0)
-					pill(c, state, col, col.Alpha(0.14))
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, 14), style.Gap(12), style.Align(style.Center)).Children(func() {
+			ui.Box().Style(style.Width(4), style.Height(36), style.Radius(2), style.Background(col), style.NoShrink(true))
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(5)).Children(func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Text(d.Name).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.TextColor(p.text), style.Grow(1), style.SingleLine(true), style.MinWidth(0))
+					pill(state, col, col.Alpha(0.14))
 				})
-				ui.Progress(c, progress).Height(4).TextColor(col).Background(p.surface2)
+				ui.ProgressBar(progress).Style(style.Height(4), style.TextColor(col), style.Background(p.surface2))
 				meta := []string{percent(progress)}
 				if st.Length > 0 {
 					meta = append(meta, bytes(st.Completed)+" of "+bytes(st.Length))
@@ -141,41 +142,49 @@ func (a *app) downloadCard(c *ui.Context, p palette, d store.Download) {
 				} else {
 					meta = append(meta, bytes(d.Total)+" on disk")
 				}
-				ui.Text(c, strings.Join(meta, " · ")).FontSize(10.5).TextColor(p.muted).SingleLine()
+				ui.Text(strings.Join(meta, " · ")).Style(style.FontSize(10.5), style.TextColor(p.muted), style.SingleLine(true))
 			})
-			ui.Row(c).Gap(2).Shrink(0).Children(func() {
+			ui.Row().Style(style.Gap(2), style.NoShrink(true)).Children(func() {
+				var b ui.Element
 				if d.State == "paused" {
-					if b := iconButton(c, p, "dl-resume-"+d.InfoHash, "play", "Resume"); b.Clicked() {
+					b = iconButton(p, "dl-resume-"+d.InfoHash, "play", "Resume")
+					b.OnClick(func() {
+						defer a.touch()
 						a.resumeDownload(d)
-					}
+					})
 				} else if d.State != "done" {
-					if b := iconButton(c, p, "dl-pause-"+d.InfoHash, "pause", "Pause"); b.Clicked() {
+					b = iconButton(p, "dl-pause-"+d.InfoHash, "pause", "Pause")
+					b.OnClick(func() {
+						defer a.touch()
 						a.pauseDownload(d)
-					}
+					})
 				}
-				if b := iconButton(c, p, "dl-play-"+d.InfoHash, "play", "Play"); b.Clicked() {
+				b = iconButton(p, "dl-play-"+d.InfoHash, "play", "Play")
+				b.OnClick(func() {
+					defer a.touch()
 					if t, err := a.store.Get(context.Background(), d.InfoHash); err == nil {
 						a.playRelease(t)
 					}
-				}
+				})
 				if d.State == "done" {
-					if b := iconButton(c, p, "dl-folder-"+d.InfoHash, "folder", "Show in folder"); b.Clicked() {
+					b = iconButton(p, "dl-folder-"+d.InfoHash, "folder", "Show in folder")
+					b.OnClick(func() {
+						defer a.touch()
 						_ = openPath(d.Dir)
-					}
+					})
 				}
-				if b := iconButton(c, p, "dl-remove-"+d.InfoHash, "trash", "Remove download"); b.Clicked() {
+				b = iconButton(p, "dl-remove-"+d.InfoHash, "trash", "Remove download")
+				b.OnClick(func() {
+					defer a.touch()
 					a.askRemove(d.InfoHash)
-				}
+				})
 			})
 		})
 	})
-	if clicked {
-		a.selectedDownload = d.InfoHash
-	}
 }
 
 // downloadDetail shows the selected download's peers and files.
-func (a *app) downloadDetail(c *ui.Context, p palette) {
+func (a *app) downloadDetail(p palette) {
 	d, ok := a.findDownload(a.selectedDownload)
 	if !ok {
 		return
@@ -183,64 +192,73 @@ func (a *app) downloadDetail(c *ui.Context, p palette) {
 	st := a.downloadStatuses[d.InfoHash]
 	a.downloadStatuses[d.InfoHash] = st
 	tor, _ := a.store.Get(context.Background(), d.InfoHash)
-	ui.Column(c).Width(390).Shrink(0).Gap(10).Children(func() {
-		card := ui.Column(c).Padding(16, 16).Radius(14).Background(p.surface).Border(1, p.border).Gap(10)
+	ui.Column().Style(style.Width(390), style.NoShrink(true), style.Gap(10)).Children(func() {
+		card := ui.Column().Style(style.Padding(16, 16), style.Radius(14), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(10))
 		card.Children(func() {
-			ui.Text(c, d.Name).FontSize(14).Bold().TextColor(p.text).Wrap()
-			ui.Text(c, truncate(d.Dir, 52)).FontSize(10).TextColor(p.faint).Wrap()
-			ui.Progress(c, st.Progress).Height(5).TextColor(p.accent).Background(p.surface2)
-			ui.Row(c).Gap(16).Wrap().Children(func() {
-				miniStat(c, p, "Downloaded", bytes(st.Completed))
-				miniStat(c, p, "Remaining", bytes(max(0, st.Length-st.Completed)))
-				miniStat(c, p, "Down", bytes(int64(st.DownloadRate))+"/s")
-				miniStat(c, p, "Up", bytes(int64(st.UploadRate))+"/s")
-				miniStat(c, p, "Seeders", fmt.Sprint(max(st.Seeders, tor.Seeders)))
-				miniStat(c, p, "Peers", fmt.Sprint(st.Peers))
-				miniStat(c, p, "Swarm", fmt.Sprint(st.TotalPeers))
-				miniStat(c, p, "ETA", duration(st.ETA))
-				miniStat(c, p, "Pieces", fmt.Sprintf("%d/%d", st.PiecesComplete, st.Pieces))
+			ui.Text(d.Name).Style(style.FontSize(14), style.FontWeight(style.Bold), style.TextColor(p.text))
+			ui.Text(truncate(d.Dir, 52)).Style(style.FontSize(10), style.TextColor(p.faint))
+			ui.ProgressBar(st.Progress).Style(style.Height(5), style.TextColor(p.accent), style.Background(p.surface2))
+			ui.Row().Style(style.Gap(16), style.Wrap(true)).Children(func() {
+				miniStat(p, "Downloaded", bytes(st.Completed))
+				miniStat(p, "Remaining", bytes(max(0, st.Length-st.Completed)))
+				miniStat(p, "Down", bytes(int64(st.DownloadRate))+"/s")
+				miniStat(p, "Up", bytes(int64(st.UploadRate))+"/s")
+				miniStat(p, "Seeders", fmt.Sprint(max(st.Seeders, tor.Seeders)))
+				miniStat(p, "Peers", fmt.Sprint(st.Peers))
+				miniStat(p, "Swarm", fmt.Sprint(st.TotalPeers))
+				miniStat(p, "ETA", duration(st.ETA))
+				miniStat(p, "Pieces", fmt.Sprintf("%d/%d", st.PiecesComplete, st.Pieces))
 			})
-			ui.Row(c).Gap(6).Children(func() {
+			ui.Row().Style(style.Gap(6)).Children(func() {
+				var b ui.Element
 				if d.State == "paused" {
-					if b := accentButton(c, p, "dd-resume", "play", "Resume"); b.Clicked() {
+					b := accentButton(p, "dd-resume", "play", "Resume")
+					b.OnClick(func() {
+						defer a.touch()
 						a.resumeDownload(d)
-					}
+					})
 				} else if d.State != "done" {
-					if b := textButton(c, p, "dd-pause", "pause", "Pause"); b.Clicked() {
+					b = textButton(p, "dd-pause", "pause", "Pause")
+					b.OnClick(func() {
+						defer a.touch()
 						a.pauseDownload(d)
-					}
+					})
 				}
-				if b := textButton(c, p, "dd-folder", "folder", "Folder"); b.Clicked() {
+				b = textButton(p, "dd-folder", "folder", "Folder")
+				b.OnClick(func() {
+					defer a.touch()
 					_ = openPath(d.Dir)
-				}
-				if b := textButton(c, p, "dd-remove", "trash", "Remove"); b.Clicked() {
+				})
+				b = textButton(p, "dd-remove", "trash", "Remove")
+				b.OnClick(func() {
+					defer a.touch()
 					a.askRemove(d.InfoHash)
-				}
+				})
 			})
 		})
 
 		if len(st.Files) > 0 {
-			card := ui.Column(c).Padding(14, 16).Radius(14).Background(p.surface).Border(1, p.border).Gap(8)
+			card := ui.Column().Style(style.Padding(14, 16), style.Radius(14), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(8))
 			card.Children(func() {
-				ui.Text(c, "FILES").FontSize(9.5).Bold().LetterSpacing(1.2).TextColor(p.faint)
+				ui.Text("FILES").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1.2), style.TextColor(p.faint))
 				for i, f := range st.Files {
 					if i >= 8 {
-						ui.Textf(c, "+ %d more files", len(st.Files)-8).FontSize(10).TextColor(p.faint)
+						ui.Textf("+ %d more files", len(st.Files)-8).Style(style.FontSize(10), style.TextColor(p.faint))
 						break
 					}
 					f := f
-					ui.Column(c).Gap(3).Children(func() {
-						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					ui.Column().Style(style.Gap(3)).Children(func() {
+						ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							ic := "list"
 							if media.IsVideo(f.Path) {
 								ic = "film"
 							}
-							ui.Icon(c, icons[ic]).FontSize(11).TextColor(p.muted).Shrink(0)
-							ui.Text(c, baseName(f.Path)).FontSize(10.5).TextColor(p.text).Grow(1).SingleLine()
-							ui.Text(c, bytes(f.Size)).FontSize(9.5).TextColor(p.faint)
+							ui.Icon(icons[ic]).Style(style.FontSize(11), style.TextColor(p.muted), style.NoShrink(true))
+							ui.Text(baseName(f.Path)).Style(style.FontSize(10.5), style.TextColor(p.text), style.Grow(1), style.SingleLine(true))
+							ui.Text(bytes(f.Size)).Style(style.FontSize(9.5), style.TextColor(p.faint))
 						})
 						if f.Selected && f.Size > 0 {
-							ui.Progress(c, float64(f.Completed)/float64(f.Size)).Height(2).TextColor(p.accent3).Background(p.surface2)
+							ui.ProgressBar(float64(f.Completed)/float64(f.Size)).Style(style.Height(2), style.TextColor(p.accent3), style.Background(p.surface2))
 						}
 					})
 				}
@@ -248,44 +266,36 @@ func (a *app) downloadDetail(c *ui.Context, p palette) {
 		}
 
 		peers := a.downloadPeers[d.InfoHash]
-		peersCard := ui.Column(c).Padding(14, 16).Radius(14).Background(p.surface).Border(1, p.border).Gap(8)
+		peersCard := ui.Column().Style(style.Padding(14, 16), style.Radius(14), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(8))
 		peersCard.Children(func() {
-			ui.Row(c).Children(func() {
-				ui.Text(c, "PEERS").FontSize(9.5).Bold().LetterSpacing(1.2).TextColor(p.faint).Grow(1)
-				ui.Textf(c, "%d connected", len(peers)).FontSize(10).TextColor(p.faint)
+			ui.Row().Children(func() {
+				ui.Text("PEERS").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1.2), style.TextColor(p.faint), style.Grow(1))
+				ui.Textf("%d connected", len(peers)).Style(style.FontSize(10), style.TextColor(p.faint))
 			})
 			if len(peers) == 0 {
-				ui.Text(c, "No peers connected. New peers appear as trackers and DHT answer.").FontSize(10.5).TextColor(p.muted).Wrap()
+				ui.Text("No peers connected. New peers appear as trackers and DHT answer.").Style(style.FontSize(10.5), style.TextColor(p.muted))
 				return
 			}
-			cols := []ui.TableColumn{
-				{Title: "Peer", MinWidth: 110},
-				{Title: "Client", Width: 88},
-				{Title: "Down", Width: 78, Align: ui.End},
-				{Title: "Have", Width: 56, Align: ui.End},
-			}
-			a.peerList.Selected = nil
-			ui.Table(c, &a.peerList, cols, len(peers), func(row, col int) {
-				peer := peers[row]
-				switch col {
-				case 0:
-					ui.Text(c, peer.Address).FontSize(10).TextColor(p.text).SingleLine()
-				case 1:
-					ui.Text(c, labelOf(peer.Client, "—")).FontSize(9.5).TextColor(p.muted).SingleLine()
-				case 2:
-					ui.Text(c, bytes(int64(peer.DownloadRate))+"/s").FontSize(9.5).TextColor(p.muted)
-				case 3:
-					ui.Text(c, percent(peer.Progress)).FontSize(9.5).TextColor(p.muted)
-				}
-			}).Height(180)
+			ui.ScrollView().Style(style.Height(180)).Children(func() {
+				ui.Column().Style(style.Gap(2)).Children(func() {
+					for _, peer := range peers {
+						ui.Row().Style(style.Gap(8), style.Padding(4, 6), style.Radius(6)).Children(func() {
+							ui.Text(peer.Address).Style(style.FontSize(10), style.TextColor(p.text), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+							ui.Text(labelOf(peer.Client, "—")).Style(style.FontSize(9.5), style.TextColor(p.muted), style.Width(88), style.SingleLine(true))
+							ui.Text(bytes(int64(peer.DownloadRate))+"/s").Style(style.FontSize(9.5), style.TextColor(p.muted), style.Width(78), style.TextAlign(style.End))
+							ui.Text(percent(peer.Progress)).Style(style.FontSize(9.5), style.TextColor(p.muted), style.Width(56), style.TextAlign(style.End))
+						})
+					}
+				})
+			})
 		})
 	})
 }
 
-func miniStat(c *ui.Context, p palette, label, value string) {
-	ui.Column(c).Gap(1).Width(76).Children(func() {
-		ui.Text(c, label).FontSize(9).TextColor(p.faint).SingleLine()
-		ui.Text(c, value).FontSize(11.5).Bold().TextColor(p.text).SingleLine()
+func miniStat(p palette, label, value string) {
+	ui.Column().Style(style.Gap(1), style.Width(76)).Children(func() {
+		ui.Text(label).Style(style.FontSize(9), style.TextColor(p.faint), style.SingleLine(true))
+		ui.Text(value).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(p.text), style.SingleLine(true))
 	})
 }
 
@@ -311,6 +321,7 @@ func (a *app) askRemove(hash string) {
 	if a.confirmRemove {
 		a.removeHash = hash
 		a.removeData = false
+		a.removeDataSig.Set(false)
 		a.removeOpen = true
 		return
 	}
@@ -319,8 +330,18 @@ func (a *app) askRemove(hash string) {
 
 // removeDownload stops a download and optionally deletes its files.
 func (a *app) removeDownload(hash string, deleteData bool) {
-	if err := a.engine.Remove(hash, deleteData); err != nil {
-		a.notify("Could not remove the torrent: " + err.Error())
+	dir := a.downloadDirFor(hash)
+	var freed int64
+	if deleteData && dir != "" {
+		freed = dirSize(dir)
+	}
+	if err := a.engine.Remove(hash, dir, deleteData); err != nil {
+		a.notify("Could not remove the download: " + err.Error())
+		if deleteData {
+			// Keep the entry: removing it would hide the files left on disk.
+			a.reload()
+			return
+		}
 	}
 	_ = a.store.SetDownload(context.Background(), hash, "", "", "")
 	delete(a.downloadStatuses, hash)
@@ -328,8 +349,29 @@ func (a *app) removeDownload(hash string, deleteData bool) {
 	if a.selectedDownload == hash {
 		a.selectedDownload = ""
 	}
-	a.notify("Download removed")
+	switch {
+	case !deleteData:
+		a.notify("Download removed · the files are still on disk")
+	case freed > 0:
+		a.notify("Download and " + bytes(freed) + " of files deleted")
+	default:
+		a.notify("Download removed · no files were found on disk")
+	}
 	a.reload()
+}
+
+// downloadDirFor is the folder a download wrote its files to. The folder
+// recorded when the download started wins, so a download from an earlier run
+// still deletes the right files; otherwise it is what the engine would name
+// the folder for this torrent today.
+func (a *app) downloadDirFor(hash string) string {
+	if d, ok := a.findDownload(hash); ok && d.Dir != "" {
+		return d.Dir
+	}
+	if t, err := a.store.Get(context.Background(), hash); err == nil && t.Name != "" {
+		return a.engine.DirFor(t.Name, hash)
+	}
+	return ""
 }
 
 // pauseDownload pauses an active download.

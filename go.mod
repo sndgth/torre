@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/anacrolix/torrent v1.62.0
-	github.com/egoist/mygo v0.9.0
+	github.com/egoist/mygo v1.0.0-beta.4
 	golang.org/x/net v0.60.0
 )
 

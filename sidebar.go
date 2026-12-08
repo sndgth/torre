@@ -5,104 +5,107 @@ import (
 	"fmt"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // sidebar draws the navigation, the uploaders and the app's foot.
-func (a *app) sidebar(c *ui.Context, p palette, bar ui.TitleBar) {
+func (a *app) sidebar(p palette, bar ui.TitleBar) {
 	top := float32(16)
 	if bar.Left > 0 {
 		top = bar.Bottom + 10
 	}
-	ui.Column(c).Width(252).Shrink(0).FillHeight().Background(p.sidebar).
-		BorderWidth(0, 0, 0, 1).BorderColor(p.border).Children(func() {
+	ui.Column().Style(s.Width(252), s.NoShrink(true), s.Height(s.Fill), s.Background(p.sidebar), s.BorderColor(p.border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
 		// Brand, in the room the window controls leave.
-		ui.Row(c).Height(44).Padding(top, 18, 0, 20).DragWindow().Gap(11).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(34, 34).Radius(11).Gradient(p.accent, p.accent2, 135).Center().Children(func() {
-				ui.Icon(c, icons["play"]).FontSize(17).TextColor(p.onAccent)
+		ui.Row().Style(s.Height(44), s.Padding(top, 18, 0, 20), s.Gap(11), s.Align(s.Center)).DragWindow().Children(func() {
+			ui.Box().Style(style.Width(34), style.Height(34)).Style(s.Radius(11), ui.GradientFill(ui.LinearGradient{From: p.accent, To: p.accent2, Angle: 135}), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Icon(icons["play"]).Style(s.FontSize(17), s.TextColor(p.onAccent))
 			})
-			ui.Column(c).Gap(0).Children(func() {
-				ui.Text(c, "TORRE").FontSize(17).Bold().LetterSpacing(2.4).TextColor(p.text)
-				ui.Text(c, "torrent cinema").FontSize(9.5).TextColor(p.faint).LetterSpacing(0.6)
+			ui.Column().Style(s.Gap(0)).Children(func() {
+				ui.Text("TORRE").Style(s.FontSize(17), s.FontWeight(s.Bold), s.LetterSpacing(2.4), s.TextColor(p.text))
+				ui.Text("torrent cinema").Style(s.FontSize(9.5), s.TextColor(p.faint), s.LetterSpacing(0.6))
 			})
 		})
-		ui.Box(c).Height(14)
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(0, 12, 12, 12).Gap(4).Children(func() {
-				ui.Text(c, "LIBRARY").FontSize(9.5).Bold().LetterSpacing(1.4).TextColor(p.faint).Padding(0, 10, 6, 10)
-				a.navEntry(c, p, "dashboard", "Dashboard", "home", "")
-				a.navEntry(c, p, "search", "Search", "search", "")
-				a.navEntry(c, p, "discover", "Discover", "globe", "")
-				a.navEntry(c, p, "stream", "Stream", "zap", "")
-				a.navEntry(c, p, "sources", "Sources", "users", "")
-				a.navEntry(c, p, "downloads", "Downloads", "download", countBadge(a.stats.Downloads))
-				a.navEntry(c, p, "player", "Player", "play", "")
-				a.navEntry(c, p, "watchlist", "Watchlist", "heart", countBadge(a.stats.Watchlisted))
+		ui.Box().Style(s.Height(14))
+		ui.ScrollView().Style(s.Grow(1)).Children(func() {
+			ui.Column().Style(s.Padding(0, 12, 12, 12), s.Gap(4)).Children(func() {
+				ui.Text("LIBRARY").Style(s.FontSize(9.5), s.FontWeight(s.Bold), s.LetterSpacing(1.4), s.TextColor(p.faint), s.Padding(0, 10, 6, 10))
+				a.navEntry(p, "dashboard", "Dashboard", "home", "")
+				a.navEntry(p, "search", "Search", "search", "")
+				a.navEntry(p, "discover", "Discover", "globe", "")
+				a.navEntry(p, "stream", "Stream", "zap", "")
+				a.navEntry(p, "sources", "Sources", "users", "")
+				a.navEntry(p, "downloads", "Downloads", "download", countBadge(a.stats.Downloads))
+				a.navEntry(p, "player", "Player", "play", "")
+				a.navEntry(p, "watchlist", "Watchlist", "heart", countBadge(a.stats.Watchlisted))
 
-				ui.Row(c).Height(22)
-				ui.Row(c).Padding(0, 10, 4, 10).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "UPLOADERS").FontSize(9.5).Bold().LetterSpacing(1.4).TextColor(p.faint).Grow(1)
+				ui.Row().Style(s.Height(22))
+				ui.Row().Style(s.Padding(0, 10, 4, 10), s.Align(s.Center)).Children(func() {
+					ui.Text("UPLOADERS").Style(s.FontSize(9.5), s.FontWeight(s.Bold), s.LetterSpacing(1.4), s.TextColor(p.faint), s.Grow(1))
 					if a.scraping {
-						ui.Spinner(c).FontSize(12).TextColor(p.accent)
-					} else if b := iconButton(c, p, "mini-scrape", "refresh", "Scrape now"); b.Clicked() {
-						a.startScrape()
+						ui.Spinner().Style(s.FontSize(12), s.TextColor(p.accent))
 					} else {
-						b.Hidden(true)
+						b := iconButton(p, "mini-scrape", "refresh", "Scrape now")
+						b.OnClick(func() { a.startScrape() })
 					}
 				})
-				a.sourceEntries(c, p)
-				ui.Row(c).Height(18)
-				a.navEntry(c, p, "settings", "Settings", "settings", "")
+				a.sourceEntries(p)
+				ui.Row().Style(s.Height(18))
+				a.navEntry(p, "settings", "Settings", "settings", "")
 			})
 		})
-		a.sidebarFoot(c, p)
+		a.sidebarFoot(p)
 	})
 }
 
 // navEntry is one page in the sidebar.
-func (a *app) navEntry(c *ui.Context, p palette, id, label, icon, badge string) {
+func (a *app) navEntry(p palette, id, label, icon, badge string) {
 	current := a.page == id
-	b := ui.ButtonBase(c.Key("nav-"+id)).Height(38).Padding(0, 10).Radius(11).Gap(12).
-		Justify(ui.Start).Label(label).Cursor(ui.CursorPointer)
-	switch {
-	case current:
-		b.Background(p.selection)
-	case b.Hovered():
-		b.Background(p.hover)
+	attrs := []style.Attr{s.Height(38), s.Padding(0, 10), s.Radius(11), s.Gap(12), s.Justify(s.Start), s.Cursor(s.CursorPointer)}
+	if current {
+		attrs = append(attrs, s.Background(p.selection))
+	} else {
+		attrs = append(attrs, s.Hover(s.Background(p.hover)))
 	}
+	b := ui.ButtonBase().Key("nav-" + id).Style(attrs...).Label(label)
 	ink := p.text
 	if current {
 		ink = p.accent2
 	}
 	b.Children(func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icons[icon]).FontSize(17).TextColor(ink)
-			ui.Text(c, label).FontSize(13).TextColor(ink).Grow(1).SingleLine()
+		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+			ui.Icon(icons[icon]).Style(s.FontSize(17), s.TextColor(ink))
+			ui.Text(label).Style(s.FontSize(13), s.TextColor(ink), s.Grow(1), s.SingleLine(true))
 			if badge != "" {
-				ui.Badge(c, badge).Background(p.accent).TextColor(p.onAccent)
+				ui.Badge(badge).Style(s.Background(p.accent), s.TextColor(p.onAccent))
 			}
 		})
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
+		defer a.touch()
 		a.sourceFilter = ""
 		a.goTo(id)
-	}
+	})
 }
 
 // sourceEntries lists the uploaders the app follows.
-func (a *app) sourceEntries(c *ui.Context, p palette) {
+func (a *app) sourceEntries(p palette) {
 	for _, src := range a.sources {
 		src := src
 		on := a.sourceFilter == src.ID
-		b := ui.ButtonBase(c.Key("source-"+src.ID)).Height(34).Padding(0, 10).Radius(10).Gap(10).
-			Justify(ui.Start).Label("Uploader " + src.Label).Cursor(ui.CursorPointer)
-		switch {
-		case on:
-			b.Background(p.selection)
-		case b.Hovered():
-			b.Background(p.hover)
+		attrs := []style.Attr{s.Height(34), s.Padding(0, 10), s.Radius(10), s.Gap(10), s.Justify(s.Start), s.Cursor(s.CursorPointer)}
+		if on {
+			attrs = append(attrs, s.Background(p.selection))
+		} else {
+			attrs = append(attrs, s.Hover(s.Background(p.hover)))
 		}
-		clicked := b.Clicked()
+		b := ui.ButtonBase().Key("source-" + src.ID).Style(attrs...).Label("Uploader " + src.Label)
+		b.OnClick(func() {
+			defer a.touch()
+			a.sourceFilter = src.ID
+			a.goTo("dashboard")
+		})
 		count := a.sourceCounts[src.ID]
 		col := p.success
 		switch {
@@ -112,72 +115,76 @@ func (a *app) sourceEntries(c *ui.Context, p palette) {
 			col = p.danger
 		}
 		b.Children(func() {
-			ui.Row(c).Gap(9).AlignItems(ui.Center).Children(func() {
-				dot(c, col, 6)
-				ui.Text(c, src.Label).FontSize(12).TextColor(p.muted).Grow(1).SingleLine()
+			ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
+				dot(col, 6)
+				ui.Text(src.Label).Style(s.FontSize(12), s.TextColor(p.muted), s.Grow(1), s.SingleLine(true))
 				if count > 0 {
-					ui.Text(c, countString(count)).FontSize(10.5).TextColor(p.faint)
+					ui.Text(countString(count)).Style(s.FontSize(10.5), s.TextColor(p.faint))
 				}
 			})
 		})
 		b.ContextMenu(func(m *ui.Menu) {
-			if m.Item("Enable").Checked(src.Enabled).Chosen() {
+			m.Item("Enable").Checked(src.Enabled).OnClick(func() {
+				defer a.touch()
 				_ = a.store.SetSourceEnabled(context.Background(), src.ID, true)
 				a.reload()
-			}
-			if m.Item("Disable").Checked(!src.Enabled).Chosen() {
+			})
+			m.Item("Disable").Checked(!src.Enabled).OnClick(func() {
+				defer a.touch()
 				_ = a.store.SetSourceEnabled(context.Background(), src.ID, false)
 				a.reload()
-			}
-			if m.Item("Scrape this uploader").Chosen() {
+			})
+			m.Item("Scrape this uploader").OnClick(func() {
+				defer a.touch()
 				a.startScrapeSource(src)
-			}
-			if m.Item("Open source page").Chosen() {
+			})
+			m.Item("Open source page").OnClick(func() {
+				defer a.touch()
 				openExternal(sourcePageURL(src.Aggregator()))
-			}
+			})
 		})
-		if clicked {
-			a.sourceFilter = src.ID
-			a.page = "dashboard"
-			a.reload()
-		}
 	}
 }
 
 // sidebarFoot shows the scrape state and where media goes.
-func (a *app) sidebarFoot(c *ui.Context, p palette) {
-	ui.Column(c).Padding(12, 12, 14, 12).Gap(9).BorderWidth(1, 0, 0, 0).BorderColor(p.border).Children(func() {
-		card := ui.Column(c).Padding(10, 12).Radius(12).Background(p.surface2).Border(1, p.border).Gap(6)
+func (a *app) sidebarFoot(p palette) {
+	ui.Column().Style(s.Padding(12, 12, 14, 12), s.Gap(9), s.BorderColor(p.border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+		card := ui.Column().Style(s.Padding(10, 12), s.Radius(12), s.Background(p.surface2), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(6))
 		card.Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 				if a.scraping {
-					ui.Spinner(c).FontSize(13).TextColor(p.accent)
+					ui.Spinner().Style(s.FontSize(13), s.TextColor(p.accent))
 				} else {
-					dot(c, p.accent, 7)
+					dot(p.accent, 7)
 				}
-				ui.Text(c, "Last scrape").FontSize(10).TextColor(p.faint).Grow(1)
-				ui.Text(c, agoShort(a.stats.LastScrape)).FontSize(10).TextColor(p.muted)
+				ui.Text("Last scrape").Style(s.FontSize(10), s.TextColor(p.faint), s.Grow(1))
+				ui.Text(agoShort(a.stats.LastScrape)).Style(s.FontSize(10), s.TextColor(p.muted))
 			})
 			if a.scraping {
-				ui.Text(c, truncate(a.scrapeStatus, 46)).FontSize(10.5).TextColor(p.text).SingleLine()
-				ui.Progress(c, scrapeProgress(a)).Height(4).TextColor(p.accent).Background(p.surface)
+				ui.Text(truncate(a.scrapeStatus, 46)).Style(s.FontSize(10.5), s.TextColor(p.text), s.SingleLine(true))
+				ui.ProgressBar(scrapeProgress(a)).Style(s.Height(4), s.TextColor(p.accent), s.Background(p.surface))
 			} else {
-				ui.Textf(c, "%s releases · %s this scrape", count(a.stats.Total), count(a.stats.Scraped)).FontSize(10.5).TextColor(p.muted).SingleLine()
+				ui.Textf("%s releases · %s this scrape", count(a.stats.Total), count(a.stats.Scraped)).Style(s.FontSize(10.5), s.TextColor(p.muted), s.SingleLine(true))
 			}
 		})
 		if a.scraping {
-			if b := textButton(c, p, "stop-scrape", "x", "Stop scraping"); b.Clicked() {
+			b := textButton(p, "stop-scrape", "x", "Stop scraping")
+			b.OnClick(func() {
+				defer a.touch()
 				a.stopScrape()
-			}
-		} else if b := accentButton(c, p, "scrape-now", "refresh", "Scrape now"); b.Clicked() {
-			a.startScrape()
+			})
+		} else {
+			b := accentButton(p, "scrape-now", "refresh", "Scrape now")
+			b.OnClick(func() { a.startScrape() })
 		}
-		ui.Row(c).Gap(6).Padding(0, 2).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icons["folder"]).FontSize(12).TextColor(p.faint)
-			ui.Text(c, truncate(a.downloadDir, 30)).FontSize(9.5).TextColor(p.faint).Grow(1).SingleLine()
-			if b := iconButton(c, p, "open-dl-folder", "external", "Open download folder"); b.Clicked() {
+		ui.Row().Style(s.Gap(6), s.Padding(0, 2), s.Align(s.Center)).Children(func() {
+			ui.Icon(icons["folder"]).Style(s.FontSize(12), s.TextColor(p.faint))
+			ui.Text(truncate(a.downloadDir, 30)).Style(s.FontSize(9.5), s.TextColor(p.faint), s.Grow(1), s.SingleLine(true))
+			b := iconButton(p, "open-dl-folder", "external", "Open download folder")
+			b.OnClick(func() {
+				defer a.touch()
 				_ = openPath(a.downloadDir)
-			}
+			})
 		})
 	})
 }

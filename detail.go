@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/torre/app/internal/media"
@@ -14,65 +15,69 @@ import (
 )
 
 // detailPanel shows the chosen release.
-func (a *app) detailPanel(c *ui.Context, p palette) {
+func (a *app) detailPanel(p palette) {
 	if a.selectedIndex < 0 || a.selectedIndex >= len(a.torrents) {
 		return
 	}
 	t := a.torrents[a.selectedIndex]
 	files, _ := a.store.Files(context.Background(), t.InfoHash)
-	ui.Column(c).Width(352).Shrink(0).FillHeight().Background(p.sidebar).
-		BorderWidth(0, 0, 0, 1).BorderColor(p.border).Children(func() {
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(20, 20, 26, 20).Gap(15).Children(func() {
-				a.detailHeader(c, p, t)
-				a.detailActions(c, p, t)
-				a.detailAvailability(c, p, t)
-				a.detailFields(c, p, t)
-				a.detailFiles(c, p, t, files)
-				a.detailMagnet(c, p, t)
+	ui.Column().Style(style.Width(352), style.NoShrink(true), style.Height(style.Fill), style.Background(p.sidebar), style.BorderColor(p.border), style.BorderWidth(0, 0, 0, 1)).Children(func() {
+		ui.ScrollView().Style(style.Grow(1)).Children(func() {
+			ui.Column().Style(style.Padding(20, 20, 26, 20), style.Gap(15)).Children(func() {
+				a.detailHeader(p, t)
+				a.detailActions(p, t)
+				a.detailAvailability(p, t)
+				a.detailFields(p, t)
+				a.detailFiles(p, t, files)
+				a.detailMagnet(p, t)
 			})
 		})
 	})
 }
 
-func (a *app) detailHeader(c *ui.Context, p palette, t store.Torrent) {
+func (a *app) detailHeader(p palette, t store.Torrent) {
 	kind := p.accent3
 	label := "SHOW"
 	if t.Kind == media.Movie {
-		kind = ui.Hex("#a78bfa")
+		kind = style.Hex("#a78bfa")
 		label = "MOVIE"
 	}
-	ui.Column(c).Gap(7).Children(func() {
-		ui.Row(c).Gap(6).Wrap().Children(func() {
-			pill(c, label, kind, kind.Alpha(0.16))
+	ui.Column().Style(style.Gap(7)).Children(func() {
+		ui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
+			pill(label, kind, kind.Alpha(0.16))
 			if t.Quality != "" {
-				pill(c, t.Quality, p.text, p.surface2)
+				pill(t.Quality, p.text, p.surface2)
 			}
 			if t.Codec != "" {
-				pill(c, t.Codec, p.muted, p.surface2)
+				pill(t.Codec, p.muted, p.surface2)
 			}
 			if t.DownloadState == "done" {
-				pill(c, "ON DISK", p.success, p.success.Alpha(0.15))
+				pill("ON DISK", p.success, p.success.Alpha(0.15))
 			}
 		})
-		ui.Text(c, t.Title).FontSize(19).Bold().TextColor(p.text).Wrap()
+		ui.Text(t.Title).Style(style.FontSize(19), style.FontWeight(style.Bold), style.TextColor(p.text))
 		if sub := t.Info().Subtitle(); sub != "" {
-			ui.Text(c, sub).FontSize(12).TextColor(p.muted)
+			ui.Text(sub).Style(style.FontSize(12), style.TextColor(p.muted))
 		}
-		ui.Text(c, t.Name).FontSize(10.5).TextColor(p.faint).Wrap()
+		ui.Text(t.Name).Style(style.FontSize(10.5), style.TextColor(p.faint))
 	})
 }
 
-func (a *app) detailActions(c *ui.Context, p palette, t store.Torrent) {
+func (a *app) detailActions(p palette, t store.Torrent) {
 	label := "Play"
 	if t.PlayPosition > 3 {
 		label = "Resume " + clock(t.PlayPosition)
 	}
-	ui.Row(c).Gap(8).Children(func() {
-		if b := accentButton(c, p, "detail-play", "play", label); b.Clicked() {
+	ui.Row().Style(style.Gap(8)).Children(func() {
+		var b ui.Element
+		b = accentButton(p, "detail-play", "play", label)
+		b.OnClick(func() {
+			defer a.touch()
 			a.playFromList(t)
-		}
-		if b := textButton(c, p, "detail-dl", "download", downloadLabel(t)); b.Clicked() {
+		})
+		b = textButton(p, "detail-dl", "download", downloadLabel(t))
+		b.OnClick(func() {
+			defer a.touch()
 			switch t.DownloadState {
 			case "downloading", "queued", "paused":
 				a.selectedDownload = t.InfoHash
@@ -82,111 +87,128 @@ func (a *app) detailActions(c *ui.Context, p palette, t store.Torrent) {
 			default:
 				a.downloadFromList(t)
 			}
-		}
-		if b := iconButton(c, p, "detail-heart", "heart", watchLabel(t.Watchlisted)); b.Clicked() {
+		})
+		b = watchButton(p, "detail-heart", t.Watchlisted, watchLabel(t.Watchlisted))
+		b.OnClick(func() {
+			defer a.touch()
 			a.watchFromList(t)
+		})
+		if t.Watchlisted {
+			b = iconButton(p, "detail-remove", "trash", "Remove from watchlist")
+			b.OnClick(func() {
+				defer a.touch()
+				go a.removeFromWatchlist(t)
+			})
 		}
 
 	})
 	if t.PlayPosition > 0 && t.PlayDuration > 0 {
-		ui.Column(c).Gap(4).Children(func() {
-			ui.Progress(c, t.PlayPosition/t.PlayDuration).Height(4).TextColor(p.accent).Background(p.surface2)
-			ui.Textf(c, "Watched to %s of %s", clock(t.PlayPosition), clock(t.PlayDuration)).FontSize(10).TextColor(p.faint)
+		ui.Column().Style(style.Gap(4)).Children(func() {
+			ui.ProgressBar(t.PlayPosition/t.PlayDuration).Style(style.Height(4), style.TextColor(p.accent), style.Background(p.surface2))
+			ui.Textf("Watched to %s of %s", clock(t.PlayPosition), clock(t.PlayDuration)).Style(style.FontSize(10), style.TextColor(p.faint))
 		})
 	}
 	if t.DownloadState != "" && t.DownloadState != "done" {
 		st, ok := a.downloadStatuses[t.InfoHash]
 		if !ok {
-			ui.Text(c, "Download queued. See Downloads for peers and files.").FontSize(11).TextColor(p.muted)
+			ui.Text("Download queued. See Downloads for peers and files.").Style(style.FontSize(11), style.TextColor(p.muted))
 		} else {
-			ui.Column(c).Gap(4).Children(func() {
-				ui.Progress(c, st.Progress).Height(5).TextColor(p.accent).Background(p.surface2)
-				ui.Textf(c, "%s of %s · %s/s · %d peers", percent(st.Progress), bytes(st.Length), bytes(int64(st.DownloadRate)), st.Peers).
-					FontSize(10.5).TextColor(p.muted)
+			ui.Column().Style(style.Gap(4)).Children(func() {
+				ui.ProgressBar(st.Progress).Style(style.Height(5), style.TextColor(p.accent), style.Background(p.surface2))
+				ui.Textf("%s of %s · %s/s · %d peers", percent(st.Progress), bytes(st.Length), bytes(int64(st.DownloadRate)), st.Peers).
+					Style(style.FontSize(10.5), style.TextColor(p.muted))
 			})
 		}
 	}
 }
 
-func (a *app) detailAvailability(c *ui.Context, p palette, t store.Torrent) {
+func (a *app) detailAvailability(p palette, t store.Torrent) {
 	col := healthColor(p, t.Seeders)
-	ui.Column(c).Padding(12, 14).Radius(12).Background(p.surface).Border(1, p.border).Gap(8).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			dot(c, col, 8)
-			ui.Text(c, availability(t.Seeders)).FontSize(12).Bold().TextColor(col).Grow(1)
-			ui.Text(c, fmt.Sprintf("%d/%d", t.Seeders, t.Leechers)).FontSize(11).TextColor(p.muted)
+	ui.Column().Style(style.Padding(12, 14), style.Radius(12), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(8)).Children(func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			dot(col, 8)
+			ui.Text(availability(t.Seeders)).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(col), style.Grow(1))
+			ui.Textf("%d/%d", t.Seeders, t.Leechers).Style(style.FontSize(11), style.TextColor(p.muted))
 		})
-		ui.Row(c).Height(5).Radius(3).Background(p.surface2).Clip().Children(func() {
-			ui.Box(c).Height(5).WidthPercent(swarmWidth(t.Seeders, t.Leechers)).Radius(3).Background(col)
+		ui.Row().Style(style.Height(5), style.Radius(3), style.Background(p.surface2), style.Overflow(style.Clip)).Children(func() {
+			ui.Box().Style(style.Height(5), style.Width(style.Percent(swarmWidth(t.Seeders, t.Leechers))), style.Radius(3), style.Background(col))
 		})
-		ui.Textf(c, "%d seeders · %d leechers · %s", t.Seeders, t.Leechers, bytes(t.Size)).FontSize(10.5).TextColor(p.faint)
+		ui.Textf("%d seeders · %d leechers · %s", t.Seeders, t.Leechers, bytes(t.Size)).Style(style.FontSize(10.5), style.TextColor(p.faint))
 	})
 }
 
-func (a *app) detailFields(c *ui.Context, p palette, t store.Torrent) {
-	ui.Column(c).Gap(6).Children(func() {
-		ui.Text(c, "RELEASE").FontSize(9.5).Bold().LetterSpacing(1.2).TextColor(p.faint)
-		fieldRow(c, p, "Source", t.Source)
-		fieldRow(c, p, "Audio", t.Audio)
-		fieldRow(c, p, "Group", t.Group)
-		fieldRow(c, p, "Container", t.Container)
-		fieldRow(c, p, "Category", t.Category)
-		fieldRow(c, p, "Uploader", t.Uploader)
-		fieldRow(c, p, "Uploaded", uploadedLine(t.UploadedAt))
-		fieldRow(c, p, "First scraped", uploadedLine(t.FirstSeen))
-		fieldRow(c, p, "Last scraped", uploadedLine(t.LastScraped))
+func (a *app) detailFields(p palette, t store.Torrent) {
+	ui.Column().Style(style.Gap(6)).Children(func() {
+		ui.Text("RELEASE").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1.2), style.TextColor(p.faint))
+		fieldRow(p, "Source", t.Source)
+		fieldRow(p, "Audio", t.Audio)
+		fieldRow(p, "Group", t.Group)
+		fieldRow(p, "Container", t.Container)
+		fieldRow(p, "Category", t.Category)
+		fieldRow(p, "Uploader", t.Uploader)
+		fieldRow(p, "Uploaded", uploadedLine(t.UploadedAt))
+		fieldRow(p, "First scraped", uploadedLine(t.FirstSeen))
+		fieldRow(p, "Last scraped", uploadedLine(t.LastScraped))
 		if t.TPBID != "" {
-			fieldRow(c, p, "Torrent ID", t.TPBID)
+			fieldRow(p, "Torrent ID", t.TPBID)
 		}
 	})
 }
 
-func (a *app) detailFiles(c *ui.Context, p palette, t store.Torrent, files []store.File) {
-	ui.Column(c).Gap(7).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "FILES").FontSize(9.5).Bold().LetterSpacing(1.2).TextColor(p.faint).Grow(1)
+func (a *app) detailFiles(p palette, t store.Torrent, files []store.File) {
+	ui.Column().Style(style.Gap(7)).Children(func() {
+		ui.Row().Style(style.Align(style.Center)).Children(func() {
+			ui.Text("FILES").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1.2), style.TextColor(p.faint), style.Grow(1))
 			if len(files) == 0 {
-				if b := textButton(c, p, "detail-files", "list", "Load"); b.Clicked() {
+				b := textButton(p, "detail-files", "list", "Load")
+				b.OnClick(func() {
+					defer a.touch()
 					a.prepareFromList(t)
-				}
+				})
 			} else {
-				ui.Textf(c, "%d files", len(files)).FontSize(10).TextColor(p.faint)
+				ui.Textf("%d files", len(files)).Style(style.FontSize(10), style.TextColor(p.faint))
 			}
 		})
 		if len(files) == 0 {
-			ui.Text(c, "File list comes from the torrent's metadata, fetched from its peers.").FontSize(10.5).TextColor(p.muted).Wrap()
+			ui.Text("File list comes from the torrent's metadata, fetched from its peers.").Style(style.FontSize(10.5), style.TextColor(p.muted))
 			return
 		}
 		for i, f := range files {
 			if i >= 9 {
-				ui.Textf(c, "+ %d more files", len(files)-9).FontSize(10).TextColor(p.faint)
+				ui.Textf("+ %d more files", len(files)-9).Style(style.FontSize(10), style.TextColor(p.faint))
 				break
 			}
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				ic := "film"
 				if !media.IsVideo(f.Path) {
 					ic = "list"
 				}
-				ui.Icon(c, icons[ic]).FontSize(12).TextColor(p.muted).Shrink(0)
-				ui.Text(c, baseName(f.Path)).FontSize(10.5).TextColor(p.text).Grow(1).SingleLine()
-				ui.Text(c, bytes(f.Size)).FontSize(10).TextColor(p.faint).Shrink(0)
+				ui.Icon(icons[ic]).Style(style.FontSize(12), style.TextColor(p.muted), style.NoShrink(true))
+				ui.Text(baseName(f.Path)).Style(style.FontSize(10.5), style.TextColor(p.text), style.Grow(1), style.SingleLine(true))
+				ui.Text(bytes(f.Size)).Style(style.FontSize(10), style.TextColor(p.faint), style.NoShrink(true))
 			})
 		}
 	})
 }
 
-func (a *app) detailMagnet(c *ui.Context, p palette, t store.Torrent) {
-	ui.Column(c).Gap(6).Children(func() {
-		ui.Text(c, "MAGNET").FontSize(9.5).Bold().LetterSpacing(1.2).TextColor(p.faint)
-		ui.Text(c, truncate(t.Magnet, 90)).FontSize(10).TextColor(p.muted).Wrap()
-		ui.Row(c).Gap(6).Children(func() {
-			if b := textButton(c, p, "copy-magnet", "copy", "Copy magnet"); b.Clicked() {
-				c.WriteClipboard(t.Magnet)
+func (a *app) detailMagnet(p palette, t store.Torrent) {
+	c := ui.Current()
+	ui.Column().Style(style.Gap(6)).Children(func() {
+		ui.Text("MAGNET").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1.2), style.TextColor(p.faint))
+		ui.Text(truncate(t.Magnet, 90)).Style(style.FontSize(10), style.TextColor(p.muted))
+		ui.Row().Style(style.Gap(6)).Children(func() {
+			var b ui.Element
+			b = textButton(p, "copy-magnet", "copy", "Copy magnet")
+			b.OnClick(func() {
+				defer a.touch()
+				c.Clipboard().SetText(t.Magnet)
 				a.notify("Magnet link copied")
-			}
-			if b := textButton(c, p, "open-tpb", "external", "The Pirate Bay"); b.Clicked() {
+			})
+			b = textButton(p, "open-tpb", "external", "The Pirate Bay")
+			b.OnClick(func() {
+				defer a.touch()
 				openExternal(t.TPBURL)
-			}
+			})
 		})
 	})
 }

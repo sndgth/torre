@@ -45,6 +45,11 @@ func (a *app) runScrape(sources []scraper.Source, pages int) {
 	ctx, cancel := context.WithCancel(context.Background())
 	a.scrapeCancel = cancel
 	a.scraping = true
+	// Any scrape, manual or scheduled, moves the next scheduled one a full
+	// interval out.
+	if a.scrapeInterval > 0 {
+		a.nextScrapeAt = time.Now().Add(time.Duration(a.scrapeInterval) * time.Minute)
+	}
 	a.scrapeNew = 0
 	a.scrapeErrors = 0
 	a.scrapeSource = ""
@@ -135,6 +140,11 @@ func (a *app) scrapeAll(ctx context.Context, sources []scraper.Source, pages int
 		a.scrapePage = 0
 		a.scrapePagesAt = 0
 		a.scrapeErrors = errTotal
+		if a.scrapeInterval > 0 {
+			// The interval runs from the end of the scrape, so a long scrape
+			// does not immediately trigger the next one.
+			a.nextScrapeAt = time.Now().Add(time.Duration(a.scrapeInterval) * time.Minute)
+		}
 		a.reload()
 		switch {
 		case errors.Is(ctx.Err(), context.Canceled):
@@ -248,12 +258,31 @@ func (a *app) monitorDownload(s *torrents.Session, t store.Torrent) {
 
 // toggleWatchlist flips a release's watchlist flag.
 func (a *app) toggleWatchlist(t store.Torrent) {
-	on := !t.Watchlisted
+	a.setWatchlist(t, !t.Watchlisted)
+}
+
+// removeFromWatchlist takes a release off the watchlist.
+func (a *app) removeFromWatchlist(t store.Torrent) {
+	a.setWatchlist(t, false)
+}
+
+// setWatchlist saves a release's watchlist flag.
+func (a *app) setWatchlist(t store.Torrent, on bool) {
 	if err := a.store.SetWatchlist(context.Background(), t.InfoHash, on); err != nil {
 		a.win.Update(func() { a.notify("Could not update the watchlist: " + err.Error()) })
 		return
 	}
 	a.win.Update(func() {
+		for i := range a.torrents {
+			if a.torrents[i].InfoHash == t.InfoHash {
+				a.torrents[i].Watchlisted = on
+			}
+		}
+		for i := range a.discoverResults {
+			if a.discoverResults[i].InfoHash == t.InfoHash {
+				a.discoverResults[i].Watchlisted = on
+			}
+		}
 		if on {
 			a.notify("Added to watchlist")
 		} else {
@@ -273,7 +302,9 @@ func (a *app) addMagnetURL(raw string) {
 	}
 	a.addOpen = false
 	a.addHash = ""
+	a.addHashSig.Set("")
 	a.addMagnet = ""
+	a.addMagnetSig.Set("")
 	a.addError = ""
 	a.notify("Added " + t.Title)
 	a.downloadTorrent(t)
@@ -288,18 +319,52 @@ func (a *app) streamAddedLink() {
 	}
 	a.addOpen = false
 	a.addHash = ""
+	a.addHashSig.Set("")
 	a.addMagnet = ""
+	a.addMagnetSig.Set("")
 	a.addError = ""
 	a.playRelease(t)
 }
 
-// autoScrapeTick starts a background scrape when the library is old.
-func (a *app) autoScrapeTick() {
-	if !a.autoScrape || a.scraping {
+// scheduleNextScrape works out when the next scheduled scrape is due, from
+// the last scrape and the interval set in Settings. A schedule that is
+// already overdue fires on the next tick.
+func (a *app) scheduleNextScrape() {
+	if a.scrapeInterval <= 0 {
+		a.nextScrapeAt = time.Time{}
 		return
 	}
+	interval := time.Duration(a.scrapeInterval) * time.Minute
 	last := a.stats.LastScrape
-	if last.IsZero() || time.Since(last) > 20*time.Minute {
-		a.startScrape()
+	if last.IsZero() || time.Since(last) >= interval {
+		a.nextScrapeAt = time.Now()
+		return
 	}
+	a.nextScrapeAt = last.Add(interval)
+}
+
+// scheduledScrapeTick starts a scrape when the schedule says it is due. It
+// runs once a minute from the app's ticker.
+func (a *app) scheduledScrapeTick() {
+	if a.scrapeInterval <= 0 || a.scraping || a.nextScrapeAt.IsZero() {
+		return
+	}
+	if time.Now().Before(a.nextScrapeAt) {
+		return
+	}
+	// Move the slot before starting, so a scrape that cannot run (no sources,
+	// say) waits a full interval instead of retrying every minute.
+	a.nextScrapeAt = time.Now().Add(time.Duration(a.scrapeInterval) * time.Minute)
+	a.startScrape()
+}
+
+// nextScrapeLabel says when the next scheduled scrape is due.
+func (a *app) nextScrapeLabel() string {
+	if a.scrapeInterval <= 0 {
+		return "off"
+	}
+	if a.nextScrapeAt.IsZero() || !a.nextScrapeAt.After(time.Now()) {
+		return "due now"
+	}
+	return "in " + duration(time.Until(a.nextScrapeAt))
 }

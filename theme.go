@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -10,11 +11,11 @@ import (
 type accentPreset struct {
 	id    string
 	label string
-	dark  [3]ui.Color
-	light [3]ui.Color
+	dark  [3]s.Color
+	light [3]s.Color
 	// ink is the text color on top of the accent.
-	darkInk  ui.Color
-	lightInk ui.Color
+	darkInk  s.Color
+	lightInk s.Color
 }
 
 // accentPresets are the colors the user can pick in Settings. The first one
@@ -22,57 +23,57 @@ type accentPreset struct {
 var accentPresets = []accentPreset{
 	{
 		id: "pink", label: "Hot pink",
-		dark:    [3]ui.Color{ui.Hex("#e6007e"), ui.Hex("#ff4da6"), ui.Hex("#22d3ee")},
-		light:   [3]ui.Color{ui.Hex("#d60073"), ui.Hex("#ff4da6"), ui.Hex("#0891b2")},
-		darkInk: ui.Hex("#ffffff"), lightInk: ui.Hex("#ffffff"),
+		dark:    [3]s.Color{s.Hex("#e6007e"), s.Hex("#ff4da6"), s.Hex("#22d3ee")},
+		light:   [3]s.Color{s.Hex("#d60073"), s.Hex("#ff4da6"), s.Hex("#0891b2")},
+		darkInk: s.Hex("#ffffff"), lightInk: s.Hex("#ffffff"),
 	},
 	{
 		id: "violet", label: "Violet",
-		dark:    [3]ui.Color{ui.Hex("#8b5cf6"), ui.Hex("#a78bfa"), ui.Hex("#f472b6")},
-		light:   [3]ui.Color{ui.Hex("#6d28d9"), ui.Hex("#8b5cf6"), ui.Hex("#db2777")},
-		darkInk: ui.Hex("#ffffff"), lightInk: ui.Hex("#ffffff"),
+		dark:    [3]s.Color{s.Hex("#8b5cf6"), s.Hex("#a78bfa"), s.Hex("#f472b6")},
+		light:   [3]s.Color{s.Hex("#6d28d9"), s.Hex("#8b5cf6"), s.Hex("#db2777")},
+		darkInk: s.Hex("#ffffff"), lightInk: s.Hex("#ffffff"),
 	},
 	{
 		id: "blue", label: "Blue",
-		dark:    [3]ui.Color{ui.Hex("#3b82f6"), ui.Hex("#60a5fa"), ui.Hex("#22d3ee")},
-		light:   [3]ui.Color{ui.Hex("#1d4ed8"), ui.Hex("#3b82f6"), ui.Hex("#0891b2")},
-		darkInk: ui.Hex("#ffffff"), lightInk: ui.Hex("#ffffff"),
+		dark:    [3]s.Color{s.Hex("#3b82f6"), s.Hex("#60a5fa"), s.Hex("#22d3ee")},
+		light:   [3]s.Color{s.Hex("#1d4ed8"), s.Hex("#3b82f6"), s.Hex("#0891b2")},
+		darkInk: s.Hex("#ffffff"), lightInk: s.Hex("#ffffff"),
 	},
 	{
 		id: "teal", label: "Teal",
-		dark:    [3]ui.Color{ui.Hex("#14b8a6"), ui.Hex("#2dd4bf"), ui.Hex("#38bdf8")},
-		light:   [3]ui.Color{ui.Hex("#0f766e"), ui.Hex("#14b8a6"), ui.Hex("#0284c7")},
-		darkInk: ui.Hex("#042f2e"), lightInk: ui.Hex("#ffffff"),
+		dark:    [3]s.Color{s.Hex("#14b8a6"), s.Hex("#2dd4bf"), s.Hex("#38bdf8")},
+		light:   [3]s.Color{s.Hex("#0f766e"), s.Hex("#14b8a6"), s.Hex("#0284c7")},
+		darkInk: s.Hex("#042f2e"), lightInk: s.Hex("#ffffff"),
 	},
 	{
 		id: "green", label: "Green",
-		dark:    [3]ui.Color{ui.Hex("#22c55e"), ui.Hex("#4ade80"), ui.Hex("#22d3ee")},
-		light:   [3]ui.Color{ui.Hex("#15803d"), ui.Hex("#22c55e"), ui.Hex("#0891b2")},
-		darkInk: ui.Hex("#052e16"), lightInk: ui.Hex("#ffffff"),
+		dark:    [3]s.Color{s.Hex("#22c55e"), s.Hex("#4ade80"), s.Hex("#22d3ee")},
+		light:   [3]s.Color{s.Hex("#15803d"), s.Hex("#22c55e"), s.Hex("#0891b2")},
+		darkInk: s.Hex("#052e16"), lightInk: s.Hex("#ffffff"),
 	},
 	{
 		id: "amber", label: "Amber",
-		dark:    [3]ui.Color{ui.Hex("#f59e0b"), ui.Hex("#fbbf24"), ui.Hex("#22d3ee")},
-		light:   [3]ui.Color{ui.Hex("#b45309"), ui.Hex("#f59e0b"), ui.Hex("#0891b2")},
-		darkInk: ui.Hex("#1a1305"), lightInk: ui.Hex("#ffffff"),
+		dark:    [3]s.Color{s.Hex("#f59e0b"), s.Hex("#fbbf24"), s.Hex("#22d3ee")},
+		light:   [3]s.Color{s.Hex("#b45309"), s.Hex("#f59e0b"), s.Hex("#0891b2")},
+		darkInk: s.Hex("#1a1305"), lightInk: s.Hex("#ffffff"),
 	},
 	{
 		id: "orange", label: "Orange",
-		dark:    [3]ui.Color{ui.Hex("#f97316"), ui.Hex("#fb923c"), ui.Hex("#22d3ee")},
-		light:   [3]ui.Color{ui.Hex("#c2410c"), ui.Hex("#f97316"), ui.Hex("#0891b2")},
-		darkInk: ui.Hex("#1c0d04"), lightInk: ui.Hex("#ffffff"),
+		dark:    [3]s.Color{s.Hex("#f97316"), s.Hex("#fb923c"), s.Hex("#22d3ee")},
+		light:   [3]s.Color{s.Hex("#c2410c"), s.Hex("#f97316"), s.Hex("#0891b2")},
+		darkInk: s.Hex("#1c0d04"), lightInk: s.Hex("#ffffff"),
 	},
 	{
 		id: "red", label: "Red",
-		dark:    [3]ui.Color{ui.Hex("#e11d48"), ui.Hex("#f43f5e"), ui.Hex("#22d3ee")},
-		light:   [3]ui.Color{ui.Hex("#be123c"), ui.Hex("#e11d48"), ui.Hex("#0891b2")},
-		darkInk: ui.Hex("#ffffff"), lightInk: ui.Hex("#ffffff"),
+		dark:    [3]s.Color{s.Hex("#e11d48"), s.Hex("#f43f5e"), s.Hex("#22d3ee")},
+		light:   [3]s.Color{s.Hex("#be123c"), s.Hex("#e11d48"), s.Hex("#0891b2")},
+		darkInk: s.Hex("#ffffff"), lightInk: s.Hex("#ffffff"),
 	},
 	{
 		id: "graphite", label: "Graphite",
-		dark:    [3]ui.Color{ui.Hex("#a1a1aa"), ui.Hex("#d4d4d8"), ui.Hex("#22d3ee")},
-		light:   [3]ui.Color{ui.Hex("#52525b"), ui.Hex("#71717a"), ui.Hex("#0891b2")},
-		darkInk: ui.Hex("#18181b"), lightInk: ui.Hex("#ffffff"),
+		dark:    [3]s.Color{s.Hex("#a1a1aa"), s.Hex("#d4d4d8"), s.Hex("#22d3ee")},
+		light:   [3]s.Color{s.Hex("#52525b"), s.Hex("#71717a"), s.Hex("#0891b2")},
+		darkInk: s.Hex("#18181b"), lightInk: s.Hex("#ffffff"),
 	},
 }
 
@@ -87,7 +88,7 @@ func accentPresetFor(id string) accentPreset {
 }
 
 // colors returns the accent trio for an appearance.
-func (preset accentPreset) colors(dark bool) [3]ui.Color {
+func (preset accentPreset) colors(dark bool) [3]s.Color {
 	if dark {
 		return preset.dark
 	}
@@ -95,7 +96,7 @@ func (preset accentPreset) colors(dark bool) [3]ui.Color {
 }
 
 // swatch returns the color shown next to the preset's name.
-func (preset accentPreset) swatch(dark bool) ui.Color {
+func (preset accentPreset) swatch(dark bool) s.Color {
 	return preset.colors(dark)[0]
 }
 
@@ -104,25 +105,25 @@ func (preset accentPreset) swatch(dark bool) ui.Color {
 type palette struct {
 	dark bool
 
-	bg        ui.Color
-	sidebar   ui.Color
-	surface   ui.Color
-	surface2  ui.Color
-	raised    ui.Color
-	border    ui.Color
-	text      ui.Color
-	muted     ui.Color
-	faint     ui.Color
-	accent    ui.Color
-	accent2   ui.Color
-	accent3   ui.Color
-	onAccent  ui.Color
-	success   ui.Color
-	warning   ui.Color
-	danger    ui.Color
-	hover     ui.Color
-	press     ui.Color
-	selection ui.Color
+	bg        s.Color
+	sidebar   s.Color
+	surface   s.Color
+	surface2  s.Color
+	raised    s.Color
+	border    s.Color
+	text      s.Color
+	muted     s.Color
+	faint     s.Color
+	accent    s.Color
+	accent2   s.Color
+	accent3   s.Color
+	onAccent  s.Color
+	success   s.Color
+	warning   s.Color
+	danger    s.Color
+	hover     s.Color
+	press     s.Color
+	selection s.Color
 }
 
 func newPalette(dark bool, accentID string) palette {
@@ -131,47 +132,47 @@ func newPalette(dark bool, accentID string) palette {
 	if dark {
 		return palette{
 			dark:      true,
-			bg:        ui.Hex("#08080c"),
-			sidebar:   ui.Hex("#0d0d13"),
-			surface:   ui.Hex("#14141c"),
-			surface2:  ui.Hex("#1b1b25"),
-			raised:    ui.Hex("#20202c"),
-			border:    ui.RGBA(255, 255, 255, 0.08),
-			text:      ui.Hex("#f4f4f7"),
-			muted:     ui.Hex("#9292a0"),
-			faint:     ui.Hex("#5f5f6d"),
+			bg:        s.Hex("#08080c"),
+			sidebar:   s.Hex("#0d0d13"),
+			surface:   s.Hex("#14141c"),
+			surface2:  s.Hex("#1b1b25"),
+			raised:    s.Hex("#20202c"),
+			border:    s.RGBA(255, 255, 255, 0.08),
+			text:      s.Hex("#f4f4f7"),
+			muted:     s.Hex("#9292a0"),
+			faint:     s.Hex("#5f5f6d"),
 			accent:    colors[0],
 			accent2:   colors[1],
 			accent3:   colors[2],
 			onAccent:  preset.darkInk,
-			success:   ui.Hex("#45d483"),
-			warning:   ui.Hex("#f5b544"),
-			danger:    ui.Hex("#ff5c66"),
-			hover:     ui.RGBA(255, 255, 255, 0.06),
-			press:     ui.RGBA(255, 255, 255, 0.10),
+			success:   s.Hex("#45d483"),
+			warning:   s.Hex("#f5b544"),
+			danger:    s.Hex("#ff5c66"),
+			hover:     s.RGBA(255, 255, 255, 0.06),
+			press:     s.RGBA(255, 255, 255, 0.10),
 			selection: colors[0].Alpha(0.16),
 		}
 	}
 	return palette{
 		dark:      false,
-		bg:        ui.Hex("#f4f4f7"),
-		sidebar:   ui.Hex("#ffffff"),
-		surface:   ui.Hex("#ffffff"),
-		surface2:  ui.Hex("#f1f1f5"),
-		raised:    ui.Hex("#ffffff"),
-		border:    ui.RGBA(16, 16, 24, 0.09),
-		text:      ui.Hex("#121218"),
-		muted:     ui.Hex("#6c6c7a"),
-		faint:     ui.Hex("#a0a0ac"),
+		bg:        s.Hex("#f4f4f7"),
+		sidebar:   s.Hex("#ffffff"),
+		surface:   s.Hex("#ffffff"),
+		surface2:  s.Hex("#f1f1f5"),
+		raised:    s.Hex("#ffffff"),
+		border:    s.RGBA(16, 16, 24, 0.09),
+		text:      s.Hex("#121218"),
+		muted:     s.Hex("#6c6c7a"),
+		faint:     s.Hex("#a0a0ac"),
 		accent:    colors[0],
 		accent2:   colors[1],
 		accent3:   colors[2],
 		onAccent:  preset.lightInk,
-		success:   ui.Hex("#128a4a"),
-		warning:   ui.Hex("#a16207"),
-		danger:    ui.Hex("#d92d3a"),
-		hover:     ui.RGBA(16, 16, 24, 0.05),
-		press:     ui.RGBA(16, 16, 24, 0.09),
+		success:   s.Hex("#128a4a"),
+		warning:   s.Hex("#a16207"),
+		danger:    s.Hex("#d92d3a"),
+		hover:     s.RGBA(16, 16, 24, 0.05),
+		press:     s.RGBA(16, 16, 24, 0.09),
 		selection: colors[0].Alpha(0.10),
 	}
 }
@@ -207,11 +208,11 @@ func (p palette) theme() *ui.Theme {
 	t.Spacing = 4
 	t.FontSize = 14
 	if p.dark {
-		t.Inverse = ui.Hex("#f4f4f7")
-		t.InverseText = ui.Hex("#121218")
+		t.Inverse = s.Hex("#f4f4f7")
+		t.InverseText = s.Hex("#121218")
 	} else {
-		t.Inverse = ui.Hex("#121218")
-		t.InverseText = ui.Hex("#ffffff")
+		t.Inverse = s.Hex("#121218")
+		t.InverseText = s.Hex("#ffffff")
 	}
 	t.Scrollbar = p.muted.Alpha(0.45)
 	t.ScrollbarWidth = 8

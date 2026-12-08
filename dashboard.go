@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/torre/app/internal/media"
@@ -13,118 +14,190 @@ import (
 )
 
 // dashboardPage draws the library's list and its filters.
-func (a *app) dashboardPage(c *ui.Context, p palette, title, subtitle string) {
-	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(22, 26, 30, 26).Gap(16).Children(func() {
-				a.statsRow(c, p)
+func (a *app) dashboardPage(p palette, title, subtitle string) {
+	ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+		ui.ScrollView().Style(style.Grow(1)).Children(func() {
+			ui.Column().Style(style.Padding(22, 26, 30, 26), style.Gap(16)).Children(func() {
+				a.statsRow(p)
 				if len(a.continueWatching) > 0 && a.page != "watchlist" && a.query == "" && a.qualityFilter == "" && a.kindFilter == "" {
-					a.continueRow(c, p)
+					a.continueRow(p)
 				}
-				a.filters(c, p)
-				a.torrentList(c, p)
+				if len(a.newArrivals) > 0 && !a.newOnly && a.page == "dashboard" && a.query == "" && a.qualityFilter == "" && a.kindFilter == "" && a.sourceFilter == "" {
+					a.freshRow(p)
+				}
+				a.filters(p)
+				a.torrentList(p)
 			})
 		})
 	})
 }
 
 // statsRow is the dashboard's summary.
-func (a *app) statsRow(c *ui.Context, p palette) {
+func (a *app) statsRow(p palette) {
 	healthy := 0
 	for _, t := range a.torrents {
 		if t.Seeders > 0 {
 			healthy++
 		}
 	}
-	ui.Row(c).Gap(10).Children(func() {
-		statCard(c, p, "Library", count(a.stats.Total), "releases indexed", p.accent)
-		statCard(c, p, "Shows", count(a.stats.Shows), "in your library", p.accent3)
-		statCard(c, p, "Films", count(a.stats.Movies), "features and docs", ui.Hex("#a78bfa"))
-		statCard(c, p, "Healthy", count(healthy), "with live seeders", p.success)
-		statCard(c, p, "Downloading", count(a.stats.Downloads), fmt.Sprintf("%d completed", a.stats.Completed), p.warning)
+	ui.Row().Style(style.Gap(10)).Children(func() {
+		statCard(p, "Library", count(a.stats.Total), "releases indexed", p.accent)
+		statCard(p, "Shows", count(a.stats.Shows), "in your library", p.accent3)
+		statCard(p, "Films", count(a.stats.Movies), "features and docs", style.Hex("#a78bfa"))
+		statCard(p, "Healthy", count(healthy), "with live seeders", p.success)
+		statCard(p, "Downloading", count(a.stats.Downloads), fmt.Sprintf("%d completed", a.stats.Completed), p.warning)
 	})
 }
 
 // continueRow shows where the user stopped.
-func (a *app) continueRow(c *ui.Context, p palette) {
-	sectionHeading(c, p, "Continue watching", "pick up where you left off")
-	ui.ScrollHorizontal(c).Children(func() {
-		ui.Row(c).Gap(10).Children(func() {
+func (a *app) continueRow(p palette) {
+	sectionHeading(p, "Continue watching", "pick up where you left off")
+	ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX)).Children(func() {
+		ui.Row().Style(style.Gap(10)).Children(func() {
 			for i := range a.continueWatching {
 				t := a.continueWatching[i]
-				a.continueCard(c, p, t)
+				a.continueCard(p, t)
 			}
 		})
 	})
 }
 
-func (a *app) continueCard(c *ui.Context, p palette, t store.Torrent) {
-	b := ui.ButtonBase(c.Key("continue-"+t.InfoHash)).Width(248).Height(78).Padding(12, 14).Radius(12).
-		Background(p.surface).Border(1, p.border).Label("Resume " + t.Title).Cursor(ui.CursorPointer).
-		Justify(ui.Start)
-	if b.Hovered() {
-		b.Background(p.surface2)
-	}
+// freshRow shows what the latest scrapes found. It is the quickest way to
+// explore releases whose uploader page gave no upload time.
+func (a *app) freshRow(p palette) {
+	ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
+		ui.Text("Fresh from the scrape").Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(p.text))
+		ui.Textf("%s new since your last visit", count(a.newCount)).Style(style.FontSize(11.5), style.TextColor(p.faint))
+		ui.Spacer()
+		b := chip(p, "fresh-show-all", "Show all new", false)
+		b.OnClick(func() {
+			defer a.touch()
+			a.newOnly = true
+			a.reload()
+		})
+	})
+	ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX)).Children(func() {
+		ui.Row().Style(style.Gap(10)).Children(func() {
+			for _, t := range a.newArrivals {
+				a.freshCard(p, t)
+			}
+		})
+	})
+}
+
+func (a *app) freshCard(p palette, t store.Torrent) {
+	b := ui.ButtonBase().Key("fresh-"+t.InfoHash).Style(style.Width(248), style.Height(78), style.Padding(12, 14), style.Radius(12), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Cursor(style.CursorPointer), style.Justify(style.Start), style.Hover(style.Background(p.surface2))).Label("Play " + t.Title)
+	b.Children(func() {
+		ui.Column().Style(style.Gap(5)).Children(func() {
+			ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+				ui.Badge("NEW").Style(style.Background(p.success.Alpha(0.16)), style.TextColor(p.success))
+				ui.Text(truncate(t.Title, 24)).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.TextColor(p.text), style.Grow(1), style.SingleLine(true))
+			})
+			meta := asLines(t.Uploader, fmt.Sprintf("%d seeders", t.Seeders), bytes(t.Size))
+			if t.UploadedAt.IsZero() && !t.FirstSeen.IsZero() {
+				meta = asLines(meta, "found "+age(t.FirstSeen))
+			}
+			ui.Text(meta).Style(style.FontSize(10), style.TextColor(p.faint), style.SingleLine(true))
+		})
+	})
+	b.OnClick(func() {
+		defer a.touch()
+		a.playRelease(t)
+	})
+}
+
+func (a *app) continueCard(p palette, t store.Torrent) {
+	b := ui.ButtonBase().Key("continue-"+t.InfoHash).Style(style.Width(248), style.Height(78), style.Padding(12, 14), style.Radius(12), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Cursor(style.CursorPointer), style.Justify(style.Start), style.Hover(style.Background(p.surface2))).Label("Resume " + t.Title)
 	prog := 0.0
 	if t.PlayDuration > 0 {
 		prog = t.PlayPosition / t.PlayDuration
 	}
 	b.Children(func() {
-		ui.Column(c).Gap(5).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, icons["play"]).FontSize(12).TextColor(p.accent2)
-				ui.Text(c, truncate(t.Title, 28)).FontSize(12.5).Bold().TextColor(p.text).Grow(1).SingleLine()
+		ui.Column().Style(style.Gap(5)).Children(func() {
+			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Icon(icons["play"]).Style(style.FontSize(12), style.TextColor(p.accent2))
+				ui.Text(truncate(t.Title, 28)).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.TextColor(p.text), style.Grow(1), style.SingleLine(true))
 			})
-			ui.Progress(c, prog).Height(3).TextColor(p.accent).Background(p.surface2)
-			ui.Textf(c, "Resume at %s · %s", clock(t.PlayPosition), percent(prog)).FontSize(10).TextColor(p.faint)
+			ui.ProgressBar(prog).Style(style.Height(3), style.TextColor(p.accent), style.Background(p.surface2))
+			ui.Textf("Resume at %s · %s", clock(t.PlayPosition), percent(prog)).Style(style.FontSize(10), style.TextColor(p.faint))
 		})
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
+		defer a.touch()
 		a.playRelease(t)
-	}
+	})
 }
 
 // filters draws the library's chips and counts.
-func (a *app) filters(c *ui.Context, p palette) {
-	ui.Row(c).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+func (a *app) filters(p palette) {
+	var b ui.Element
+	ui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 		if a.rowWidth <= 1120 {
-			if sf := ui.SearchField(c, &a.query).Width(210).Label("Search the library").Placeholder("Search…"); sf.Changed() {
-				a.selectedIndex = -1
-				a.reload()
+			sf := ui.SearchField(a.querySig).Placeholder("Search…")
+			sf.OnChange(func() {
+				a.query = a.querySig.Peek()
+				a.onSearchChanged()
+			})
+			sf.OnFocus(func(in bool) { a.searchFocused = in })
+			if a.searchFocused {
+				sf.AutoFocus()
 			}
+			sf.Style(style.Width(210)).Label("Search the library")
 		}
-		if b := chip(c, p, "f-all", "All releases", a.kindFilter == "" && a.qualityFilter == "" && !a.watchOnly); b.Clicked() {
-			a.kindFilter, a.qualityFilter, a.watchOnly = "", "", false
+		b = chip(p, "f-all", "All releases", a.kindFilter == "" && a.qualityFilter == "" && !a.watchOnly && !a.newOnly)
+		b.OnClick(func() {
+			defer a.touch()
+			a.kindFilter, a.qualityFilter, a.watchOnly, a.newOnly = "", "", false, false
 			a.reload()
-		}
-		if b := chip(c, p, "f-shows", "TV shows", a.kindFilter == media.Show && a.qualityFilter == ""); b.Clicked() {
+		})
+		b = chip(p, "f-shows", "TV shows", a.kindFilter == media.Show && a.qualityFilter == "")
+		b.OnClick(func() {
+			defer a.touch()
 			a.kindFilter, a.qualityFilter = media.Show, ""
 			a.reload()
-		}
-		if b := chip(c, p, "f-movies", "Movies", a.kindFilter == media.Movie && a.qualityFilter == ""); b.Clicked() {
+		})
+		b = chip(p, "f-movies", "Movies", a.kindFilter == media.Movie && a.qualityFilter == "")
+		b.OnClick(func() {
+			defer a.touch()
 			a.kindFilter, a.qualityFilter = media.Movie, ""
 			a.reload()
-		}
-		ui.Box(c).Width(6)
+		})
+		ui.Box().Style(style.Width(6))
 		for _, q := range []string{"2160p", "1080p", "720p", "480p"} {
 			q := q
-			if b := chip(c, p, "f-q-"+q, q, a.qualityFilter == q); b.Clicked() {
+			b = chip(p, "f-q-"+q, q, a.qualityFilter == q)
+			b.OnClick(func() {
+				defer a.touch()
 				if a.qualityFilter == q {
 					a.qualityFilter = ""
 				} else {
 					a.qualityFilter = q
 				}
 				a.reload()
-			}
+			})
 		}
-		ui.Box(c).Width(6)
-		if b := chip(c, p, "f-watch", "Watchlist", a.watchOnly || a.page == "watchlist"); b.Clicked() {
+		ui.Box().Style(style.Width(6))
+		b = chip(p, "f-watch", "Watchlist", a.watchOnly || a.page == "watchlist")
+		b.OnClick(func() {
+			defer a.touch()
 			if a.page == "watchlist" {
 				a.goTo("dashboard")
 			} else {
 				a.watchOnly = !a.watchOnly
 				a.reload()
 			}
+		})
+		if a.newCount > 0 || a.newOnly {
+			label := "New"
+			if a.newCount > 0 {
+				label = fmt.Sprintf("New %s", count(a.newCount))
+			}
+			b = chip(p, "f-new", label, a.newOnly)
+			b.OnClick(func() {
+				defer a.touch()
+				a.newOnly = !a.newOnly
+				a.reload()
+			})
 		}
 		if a.sourceFilter != "" {
 			label := a.sourceFilter
@@ -133,167 +206,248 @@ func (a *app) filters(c *ui.Context, p palette) {
 					label = s.Label
 				}
 			}
-			if b := chip(c, p, "f-source", label+"  ×", true); b.Clicked() {
+			b = chip(p, "f-source", label+"  ×", true)
+			b.OnClick(func() {
+				defer a.touch()
 				a.sourceFilter = ""
 				a.reload()
+			})
+		}
+		ui.Spacer()
+		if a.searchLoading || a.listLoading {
+			ui.Spinner().Style(style.FontSize(11), style.TextColor(p.accent))
+			label := "Loading…"
+			if a.searchLoading {
+				label = "Searching…"
+			}
+			ui.Text(label).Style(style.FontSize(11), style.TextColor(p.faint))
+		} else {
+			n := count(len(a.torrents))
+			if !a.listDone {
+				n += "+"
+			}
+			if a.query != "" {
+				ui.Textf("%s %s for %q", n, plural(len(a.torrents), "match", "matches"), a.query).Style(style.FontSize(11), style.TextColor(p.faint))
+			} else {
+				ui.Textf("%s %s", n, plural(len(a.torrents), "release", "releases")).Style(style.FontSize(11), style.TextColor(p.faint))
 			}
 		}
-		ui.Spacer(c)
-		ui.Textf(c, "%s %s", count(len(a.torrents)), plural(len(a.torrents), "release", "releases")).FontSize(11).TextColor(p.faint)
 	})
 }
 
 // torrentList draws every release matching the filters.
-func (a *app) torrentList(c *ui.Context, p palette) {
-	box := ui.Column(c).Radius(14).Background(p.surface).Border(1, p.border).Clip()
+func (a *app) torrentList(p palette) {
+	box := ui.Column().Style(style.Radius(14), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Overflow(style.Clip))
 	box.Children(func() {
-		ui.Row(c).Height(34).Padding(0, 14).Gap(12).AlignItems(ui.Center).
-			Background(p.surface2).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-			ui.Text(c, "RELEASE").FontSize(9.5).Bold().LetterSpacing(1).TextColor(p.faint).Grow(1)
+		ui.Row().Style(style.Height(34), style.Padding(0, 14), style.Gap(12), style.Align(style.Center), style.Background(p.surface2), style.BorderColor(p.border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text("RELEASE").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Grow(1))
 			if a.rowWidth > 1180 {
-				ui.Text(c, "TYPE").FontSize(9.5).Bold().LetterSpacing(1).TextColor(p.faint).Width(64)
-				ui.Text(c, "SIZE").FontSize(9.5).Bold().LetterSpacing(1).TextColor(p.faint).Width(76).TextAlign(ui.End)
-				ui.Text(c, "HEALTH").FontSize(9.5).Bold().LetterSpacing(1).TextColor(p.faint).Width(90).TextAlign(ui.End)
-				ui.Text(c, "UPLOADED").FontSize(9.5).Bold().LetterSpacing(1).TextColor(p.faint).Width(68).TextAlign(ui.End)
-				ui.Box(c).Width(96)
+				ui.Text("TYPE").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(64))
+				ui.Text("SIZE").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(76), style.TextAlign(style.End))
+				ui.Text("HEALTH").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(90), style.TextAlign(style.End))
+				ui.Text("UPLOADED").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(68), style.TextAlign(style.End))
+				actions := float32(106)
+				if a.page == "watchlist" {
+					actions = 142
+				}
+				ui.Box().Style(style.Width(actions))
 			}
 		})
-		a.list.Key = func(i int) any { return a.torrents[i].InfoHash }
-		a.list.Label = func(i int) string { return a.torrents[i].Title }
-		ui.List(c, &a.list, len(a.torrents), func(i int) { a.torrentRow(c, p, i) }).Grow(1).Children(func() {
-			if len(a.torrents) == 0 {
-				emptyState(c, p, "search", "Nothing here yet", "Scrape an uploader, clear a filter, or add a magnet link to start your library.", func() {
-					if b := accentButton(c, p, "empty-scrape", "refresh", "Scrape now"); b.Clicked() {
+		if len(a.torrents) == 0 && !a.searchLoading {
+			if a.query != "" {
+				emptyState(p, "search", "No matches", fmt.Sprintf("Nothing in your library matches %q. Try fewer words, a different spelling, or another filter.", a.query), func() {
+					b := textButton(p, "empty-clear-search", "x", "Clear search")
+					b.OnClick(func() {
+						defer a.touch()
+						a.query = ""
+						a.querySig.Set("")
+						a.onSearchChanged()
+					})
+				})
+			} else {
+				emptyState(p, "search", "Nothing here yet", "Scrape an uploader, clear a filter, or add a magnet link to start your library.", func() {
+					b := accentButton(p, "empty-scrape", "refresh", "Scrape now")
+					b.OnClick(func() {
+						defer a.touch()
 						a.startScrape()
-					}
+					})
 				})
 			}
-		})
+		} else {
+			ui.List(a.torrents, func(t store.Torrent) string { return t.InfoHash }, func(t store.Torrent, r ui.ListRow) {
+				a.torrentRow(p, t)
+			}).Style(style.Grow(1))
+			if a.listLoading {
+				ui.Row().Style(style.Height(42), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).Children(func() {
+					ui.Spinner().Style(style.FontSize(12), style.TextColor(p.accent))
+					ui.Text("Loading more releases…").Style(style.FontSize(11), style.TextColor(p.faint))
+				})
+			}
+			if !a.listDone {
+				more := textButton(p, "load-more", "chevron-down", "Load more releases")
+				more.OnClick(func() { a.loadMoreLibrary() })
+			}
+		}
 	})
 }
 
 // torrentRow is one release in the library.
-func (a *app) torrentRow(c *ui.Context, p palette, i int) {
-	t := a.torrents[i]
-	selected := i == a.selectedIndex
-	row := ui.ButtonBase(c.Key("row-"+t.InfoHash)).Height(62).Radius(0).Label(t.Title).
-		Cursor(ui.CursorPointer).BorderWidth(0, 0, 1, 0).BorderColor(p.border)
-	switch {
-	case selected:
-		row.Background(p.selection)
-	case row.Hovered():
-		row.Background(p.hover)
+func (a *app) torrentRow(p palette, t store.Torrent) {
+	c := ui.Current()
+	selected := t.InfoHash == a.selectedHash
+	attrs := []style.Attr{
+		style.Height(62), style.Radius(0), style.Cursor(style.CursorPointer),
+		style.BorderColor(p.border), style.BorderWidth(0, 0, 1, 0),
+		style.Pressed(style.Background(p.press)),
 	}
+	if selected {
+		attrs = append(attrs, style.Background(p.selection))
+	} else {
+		attrs = append(attrs, style.Hover(style.Background(p.hover)))
+	}
+	row := ui.ButtonBase().Key("row-" + t.InfoHash).Style(attrs...).Label(t.Title)
 	kind := p.accent3
 	kindLabel := "SHOW"
 	if t.Kind == media.Movie {
-		kind = ui.Hex("#a78bfa")
+		kind = style.Hex("#a78bfa")
 		kindLabel = "MOVIE"
 	} else if t.Kind != media.Show {
 		kind = p.muted
 		kindLabel = "OTHER"
 	}
-	clicked := row.Clicked()
-	double := row.DoubleClicked()
+	selectRow := func() {
+		a.selectedHash = t.InfoHash
+		a.selectedIndex = -1
+		for i := range a.torrents {
+			if a.torrents[i].InfoHash == t.InfoHash {
+				a.selectedIndex = i
+				break
+			}
+		}
+	}
+	row.OnClick(selectRow)
+	row.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Clicks == 2 {
+			selectRow()
+			a.playFromList(t)
+		}
+	})
 	row.Children(func() {
-		ui.Row(c).Fill().Padding(0, 14).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Width(3).Height(28).Radius(2).Background(kind).Shrink(0)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, t.Title).FontSize(13).Bold().TextColor(p.text).SingleLine().Grow(1).MinWidth(0)
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, 14), style.Gap(12), style.Align(style.Center)).Children(func() {
+			ui.Box().Style(style.Width(3), style.Height(28), style.Radius(2), style.Background(kind), style.NoShrink(true))
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Text(t.Title).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(p.text), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 					if t.Quality == "2160p" {
-						ui.Badge(c, "4K").Background(p.accent.Alpha(0.18)).TextColor(p.accent2)
+						ui.Badge("4K").Style(style.Background(p.accent.Alpha(0.18)), style.TextColor(p.accent2))
+					}
+					if !a.newSince.IsZero() && t.FirstSeen.After(a.newSince) {
+						ui.Badge("NEW").Style(style.Background(p.success.Alpha(0.16)), style.TextColor(p.success))
 					}
 					if t.DownloadState == "done" {
-						ui.Badge(c, "ON DISK").Background(p.success.Alpha(0.16)).TextColor(p.success)
+						ui.Badge("ON DISK").Style(style.Background(p.success.Alpha(0.16)), style.TextColor(p.success))
 					}
 				})
 				meta := asLines(t.Info().Subtitle(), t.Codec, t.Group, bytes(t.Size), t.Uploader)
-				ui.Text(c, meta).FontSize(10.5).TextColor(p.muted).SingleLine()
+				ui.Text(meta).Style(style.FontSize(10.5), style.TextColor(p.muted), style.SingleLine(true))
 			})
 			if a.rowWidth > 1180 {
-				ui.Box(c).Width(64).Children(func() {
-					pill(c, strings.ToUpper(kindLabel), kind, kind.Alpha(0.16))
+				ui.Box().Style(style.Width(64)).Children(func() {
+					pill(strings.ToUpper(kindLabel), kind, kind.Alpha(0.16))
 				})
-				ui.Text(c, bytes(t.Size)).FontSize(11).TextColor(p.muted).Width(76).TextAlign(ui.End)
-				ui.Row(c).Width(90).Gap(8).AlignItems(ui.Center).Justify(ui.End).Children(func() {
-					dot(c, healthColor(p, t.Seeders), 6)
-					ui.Text(c, fmt.Sprint(t.Seeders)).FontSize(11).Bold().TextColor(healthColor(p, t.Seeders))
-					ui.Text(c, "· "+fmt.Sprint(t.Leechers)).FontSize(10.5).TextColor(p.faint)
+				ui.Text(bytes(t.Size)).Style(style.FontSize(11), style.TextColor(p.muted), style.Width(76), style.TextAlign(style.End))
+				ui.Row().Style(style.Width(90), style.Gap(8), style.Align(style.Center), style.Justify(style.End)).Children(func() {
+					dot(healthColor(p, t.Seeders), 6)
+					ui.Text(fmt.Sprint(t.Seeders)).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(healthColor(p, t.Seeders)))
+					ui.Text("· "+fmt.Sprint(t.Leechers)).Style(style.FontSize(10.5), style.TextColor(p.faint))
 				})
-				ui.Text(c, agoShort(t.UploadedAt)).FontSize(10.5).TextColor(p.faint).Width(68).TextAlign(ui.End)
+				uploaded := agoShort(t.UploadedAt)
+				if t.UploadedAt.IsZero() && !t.FirstSeen.IsZero() {
+					uploaded = "~" + age(t.FirstSeen)
+				}
+				ui.Text(uploaded).Style(style.FontSize(10.5), style.TextColor(p.faint), style.Width(68), style.TextAlign(style.End)).
+					Tooltip("The source gave no upload date; ~ is when Torre first saw it.")
 			}
-			ui.Row(c).Gap(2).Shrink(0).Children(func() {
-				if b := iconButton(c, p, "row-play-"+t.InfoHash, "play", "Play "+t.Title); b.Clicked() {
+			ui.Row().Style(style.Gap(2), style.NoShrink(true)).Children(func() {
+				var b ui.Element
+				b = iconButton(p, "row-play-"+t.InfoHash, "play", "Play "+t.Title)
+				b.OnClick(func() {
+					defer a.touch()
 					a.playFromList(t)
-				}
-				if b := iconButton(c, p, "row-dl-"+t.InfoHash, "download", "Download "+t.Title); b.Clicked() {
+				})
+				b = iconButton(p, "row-dl-"+t.InfoHash, "download", "Download "+t.Title)
+				b.OnClick(func() {
+					defer a.touch()
 					a.downloadFromList(t)
-				}
-				if b := iconButton(c, p, "row-heart-"+t.InfoHash, heartIcon(t.Watchlisted), watchLabel(t.Watchlisted)); b.Clicked() {
+				})
+				b = watchButton(p, "row-heart-"+t.InfoHash, t.Watchlisted, watchLabel(t.Watchlisted))
+				b.OnClick(func() {
+					defer a.touch()
 					a.watchFromList(t)
+				})
+				if a.page == "watchlist" {
+					b = iconButton(p, "row-remove-"+t.InfoHash, "trash", "Remove from watchlist")
+					b.OnClick(func() {
+						defer a.touch()
+						go a.removeFromWatchlist(t)
+					})
 				}
 			})
 		})
 	})
-	if clicked {
-		a.selectedIndex = i
-		a.selectedHash = t.InfoHash
-	}
-	if double {
-		a.selectedIndex = i
-		a.selectedHash = t.InfoHash
-		a.playFromList(t)
-	}
 	row.ContextMenu(func(m *ui.Menu) {
-		if m.Item("Play").Chosen() {
+		m.Item("Play").OnClick(func() {
+			defer a.touch()
 			a.playFromList(t)
-		}
-		if m.Item("Download").Chosen() {
+		})
+		m.Item("Download").OnClick(func() {
+			defer a.touch()
 			a.downloadFromList(t)
-		}
-		if m.Item(watchLabel(t.Watchlisted)).Chosen() {
+		})
+		m.Item(watchLabel(t.Watchlisted)).OnClick(func() {
+			defer a.touch()
 			a.watchFromList(t)
-		}
+		})
 		m.Separator()
-		if m.Item("Copy magnet link").Chosen() {
-			c.WriteClipboard(t.Magnet)
+		m.Item("Copy magnet link").OnClick(func() {
+			defer a.touch()
+			c.Clipboard().SetText(t.Magnet)
 			a.notify("Magnet link copied")
-		}
-		if m.Item("Copy stream URL").Chosen() {
-			c.WriteClipboard(a.stream.StreamURL(t.InfoHash, t.PlayedFile))
+		})
+		m.Item("Copy stream URL").OnClick(func() {
+			defer a.touch()
+			c.Clipboard().SetText(a.stream.StreamURL(t.InfoHash, t.PlayedFile))
 			a.notify("Stream URL copied — paste it into VLC or another player")
-		}
-		if m.Item("Open on The Pirate Bay").Chosen() {
+		})
+		m.Item("Open on The Pirate Bay").OnClick(func() {
+			defer a.touch()
 			openExternal(t.TPBURL)
-		}
+		})
 		if t.DownloadState == "done" {
-			if m.Item("Show in folder").Chosen() {
+			m.Item("Show in folder").OnClick(func() {
+				defer a.touch()
 				mygo.Shell.ShowItemInFolder(t.DownloadDir)
-			}
+			})
 		}
 		m.Separator()
 		if a.page == "discover" {
-			if m.Item("Add to library").Chosen() {
+			m.Item("Add to library").OnClick(func() {
+				defer a.touch()
 				if _, err := a.saveSearched(t); err != nil {
 					a.notify(err.Error())
 				} else {
 					a.mergeDiscoverLibrary()
 					a.notify("Added " + t.Title + " to your library")
 				}
-			}
-		} else if m.Item("Hide from library").Chosen() {
-			_ = a.store.SetHidden(context.Background(), t.InfoHash, true)
-			a.reload()
+			})
+		} else {
+			m.Item("Hide from library").OnClick(func() {
+				defer a.touch()
+				_ = a.store.SetHidden(context.Background(), t.InfoHash, true)
+				a.reload()
+			})
 		}
 	})
-}
-
-func heartIcon(on bool) string {
-	if on {
-		return "heart"
-	}
-	return "heart"
 }
 
 func watchLabel(on bool) string {

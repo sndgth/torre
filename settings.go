@@ -8,211 +8,240 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // settingsPage is the app's preferences.
-func (a *app) settingsPage(c *ui.Context, p palette) {
-	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).Padding(22, 26, 30, 26).Gap(14).MaxWidth(860).Children(func() {
-				ui.Row(c).Children(func() {
-					ui.Column(c).Gap(2).Grow(1).Children(func() {
-						ui.Text(c, "Preferences").FontSize(21).Bold().TextColor(p.text)
-						ui.Text(c, "Appearance changes immediately; the rest apply when you press Save.").FontSize(11.5).TextColor(p.muted)
+func (a *app) settingsPage(p palette) {
+	ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+		ui.ScrollView().Style(s.Grow(1)).Children(func() {
+			ui.Column().Style(s.Padding(22, 26, 30, 26), s.Gap(14), s.MaxWidth(860)).Children(func() {
+				ui.Row().Children(func() {
+					ui.Column().Style(s.Gap(2), s.Grow(1)).Children(func() {
+						ui.Text("Preferences").Style(s.FontSize(21), s.FontWeight(s.Bold), s.TextColor(p.text))
+						ui.Text("Appearance changes immediately; the rest apply when you press Save.").Style(s.FontSize(11.5), s.TextColor(p.muted))
 					})
-					if b := accentButton(c, p, "settings-save-top", "check", "Save changes"); b.Clicked() {
+					b := accentButton(p, "settings-save-top", "check", "Save changes")
+					b.OnClick(func() {
+						defer a.touch()
 						a.applySettings()
-					}
+					})
 				})
 				if a.editSaved != "" {
-					ui.Row(c).Padding(8, 12).Radius(10).Background(p.success.Alpha(0.12)).Children(func() {
-						ui.Icon(c, icons["check"]).FontSize(14).TextColor(p.success)
-						ui.Text(c, a.editSaved).FontSize(11).TextColor(p.success).PaddingStart(8)
+					ui.Row().Style(s.Padding(8, 12), s.Radius(10), s.Background(p.success.Alpha(0.12))).Children(func() {
+						ui.Icon(icons["check"]).Style(s.FontSize(14), s.TextColor(p.success))
+						ui.Text(a.editSaved).Style(s.FontSize(11), s.TextColor(p.success), s.PaddingStart(8))
 					})
 				}
 
-				a.librarySettings(c, p)
-				a.playbackSettings(c, p)
-				a.clientSettings(c, p)
-				a.scrapeSettings(c, p)
-				a.appearanceSettings(c, p)
-				a.dataSettings(c, p)
+				a.librarySettings(p)
+				a.playbackSettings(p)
+				a.clientSettings(p)
+				a.scrapeSettings(p)
+				a.appearanceSettings(p)
+				a.dataSettings(p)
 
-				ui.Row(c).MarginY(6).Children(func() {
-					if b := accentButton(c, p, "settings-save", "check", "Save changes"); b.Clicked() {
+				ui.Row().Style(s.Margin(6, 0, 6, 0)).Children(func() {
+					b := accentButton(p, "settings-save", "check", "Save changes")
+					b.OnClick(func() {
+						defer a.touch()
 						a.applySettings()
-					}
+					})
 				})
 			})
 		})
 	})
 }
 
-func settingsCard(c *ui.Context, p palette, title, subtitle string, fn func()) {
-	ui.Column(c).Padding(16, 18).Radius(14).Background(p.surface).Border(1, p.border).Gap(12).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, title).FontSize(14).Bold().TextColor(p.text)
+func settingsCard(p palette, title, subtitle string, fn func()) {
+	ui.Column().Style(s.Padding(16, 18), s.Radius(14), s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Gap(2)).Children(func() {
+			ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(p.text))
 			if subtitle != "" {
-				ui.Text(c, subtitle).FontSize(11).TextColor(p.muted).Wrap()
+				ui.Text(subtitle).Style(s.FontSize(11), s.TextColor(p.muted))
 			}
 		})
 		fn()
 	})
 }
 
-func (a *app) librarySettings(c *ui.Context, p palette) {
-	settingsCard(c, p, "Library", "Where completed downloads live. Streaming keeps a bounded window in RAM and never writes the playing file here.", func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.TextInput(c, &a.editDownloadDir).Grow(1).Label("Download folder")
-			if b := textButton(c, p, "browse-downloads", "folder", "Change"); b.Clicked() {
+func (a *app) librarySettings(p palette) {
+	settingsCard(p, "Library", "Where completed downloads live. Streaming keeps a bounded window in RAM and never writes the playing file here.", func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			dirSig := ui.NewSignal(a.editDownloadDir)
+			ui.TextInput(dirSig).OnChange(func() { a.editDownloadDir = dirSig.Peek() }).Style(s.Grow(1)).Label("Download folder")
+			b := textButton(p, "browse-downloads", "folder", "Change")
+			b.OnClick(func() {
+				defer a.touch()
 				if paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 					Parent: a.dialogParent(), Title: "Choose where Torre saves media", Directory: true, CreateDirectories: true,
 				}); err == nil && len(paths) > 0 {
 					a.editDownloadDir = paths[0]
 				}
-			}
-			if b := iconButton(c, p, "open-downloads-setting", "external", "Open folder"); b.Clicked() {
+			})
+			b = iconButton(p, "open-downloads-setting", "external", "Open folder")
+			b.OnClick(func() {
+				defer a.touch()
 				_ = openPath(a.editDownloadDir)
-			}
+			})
 		})
-		ui.Textf(c, "New downloads use this folder. Active downloads keep the folder they started in.").FontSize(10).TextColor(p.faint).Wrap()
+		ui.Textf("New downloads use this folder. Active downloads keep the folder they started in.").Style(s.FontSize(10), s.TextColor(p.faint))
 	})
 }
 
-func (a *app) playbackSettings(c *ui.Context, p palette) {
-	settingsCard(c, p, "Playback", "Remux is the default: it copies the video into HLS and re-encodes the audio for consistent playback. Auto plays the original file on Linux and picks remux or conversion elsewhere. Direct serves the file as it is.", func() {
-		ui.Row(c).Gap(14).Wrap().Children(func() {
-			ui.Column(c).Gap(4).Width(230).Children(func() {
-				ui.Text(c, "Playback mode").FontSize(11).TextColor(p.muted)
-				if ui.Select(c, &a.editPlayback, playbackOptions()).Label("Playback mode").Changed() {
-					// The select already updated the string.
-				}
+func (a *app) playbackSettings(p palette) {
+	settingsCard(p, "Playback", "Remux is the default: it copies the video into HLS and re-encodes the audio for consistent playback. Auto plays the original file on Linux and picks remux or conversion elsewhere. Direct serves the file as it is.", func() {
+		ui.Row().Style(s.Gap(14), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(4), s.Width(230)).Children(func() {
+				ui.Text("Playback mode").Style(s.FontSize(11), s.TextColor(p.muted))
+				playSig := ui.NewSignal(a.editPlayback)
+				ui.Select(playSig, playbackOptions()).OnChange(func() { a.editPlayback = playSig.Peek() }).Label("Playback mode")
 			})
-			ui.Column(c).Gap(4).Grow(1).MinWidth(220).Children(func() {
-				ui.Text(c, "FFmpeg path (optional)").FontSize(11).TextColor(p.muted)
-				ui.TextInput(c, &a.editFfmpeg).Placeholder("Leave empty to find ffmpeg on PATH").Label("FFmpeg path")
+			ui.Column().Style(s.Gap(4), s.Grow(1), s.MinWidth(220)).Children(func() {
+				ui.Text("FFmpeg path (optional)").Style(s.FontSize(11), s.TextColor(p.muted))
+				ffSig := ui.NewSignal(a.editFfmpeg)
+				ui.TextInput(ffSig).OnChange(func() { a.editFfmpeg = ffSig.Peek() }).Placeholder("Leave empty to find ffmpeg on PATH").Label("FFmpeg path")
 			})
-			if b := iconButton(c, p, "find-ffmpeg", "refresh", "Find FFmpeg"); b.Clicked() {
+			b := iconButton(p, "find-ffmpeg", "refresh", "Find FFmpeg")
+			b.OnClick(func() {
+				defer a.touch()
 				if found, err := exec.LookPath("ffmpeg"); err == nil {
 					a.editFfmpeg = found
 				} else {
 					a.editFfmpeg = ""
 				}
-			}
+			})
 		})
 		path, ok := ffmpegPath(a.editFfmpeg)
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			dot(c, map[bool]ui.Color{true: p.success, false: p.warning}[ok], 6)
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			dot(map[bool]s.Color{true: p.success, false: p.warning}[ok], 6)
 			if ok {
-				ui.Textf(c, "FFmpeg found: %s", path).FontSize(10.5).TextColor(p.muted).SingleLine()
+				ui.Textf("FFmpeg found: %s", path).Style(s.FontSize(10.5), s.TextColor(p.muted), s.SingleLine(true))
 			} else {
-				ui.Text(c, "FFmpeg not found. Direct MP4 playback still works; MKV and HEVC need FFmpeg or an external player.").FontSize(10.5).TextColor(p.warning).Wrap()
+				ui.Text("FFmpeg not found. Direct MP4 playback still works; MKV and HEVC need FFmpeg or an external player.").Style(s.FontSize(10.5), s.TextColor(p.warning))
 			}
 		})
-		ui.Row(c).Gap(20).Wrap().Children(func() {
-			ui.Column(c).Gap(2).Width(220).Children(func() {
-				ui.Text(c, "Resume where I stopped").FontSize(11.5).TextColor(p.text)
-				ui.Text(c, "Keeps the position of every video.").FontSize(10).TextColor(p.faint)
+		ui.Row().Style(s.Gap(20), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Width(220)).Children(func() {
+				ui.Text("Resume where I stopped").Style(s.FontSize(11.5), s.TextColor(p.text))
+				ui.Text("Keeps the position of every video.").Style(s.FontSize(10), s.TextColor(p.faint))
 			})
-			ui.Switch(c, &a.editResume)
-			ui.Column(c).Gap(4).Width(230).Children(func() {
-				ui.Text(c, "Stream cache (RAM)").FontSize(11).TextColor(p.muted)
-				cache := float64(a.editStreamCache)
-				if ui.NumberInput(c, &cache, 64, 4096, 64).Width(150).Label("Stream cache in megabytes").Changed() {
-					a.editStreamCache = int(cache)
-				}
+			resumeSig := ui.NewSignal(a.editResume)
+			ui.Switch(resumeSig, "").OnChange(func() { a.editResume = resumeSig.Peek() })
+			ui.Column().Style(s.Gap(4), s.Width(230)).Children(func() {
+				ui.Text("Stream cache (RAM)").Style(s.FontSize(11), s.TextColor(p.muted))
+				cache := ui.NewSignal(float64(a.editStreamCache))
+				ui.NumberInput(cache, 64, 4096, 64).OnChange(func() { a.editStreamCache = int(cache.Peek()) }).Style(s.Width(150)).Label("Stream cache in megabytes")
 			})
 		})
-		ui.Text(c, "Streaming keeps only a window of pieces in memory. It never writes the playing file to disk; Download writes to the media folder.").
-			FontSize(10).TextColor(p.faint).Wrap()
+		ui.Text("Streaming keeps only a window of pieces in memory. It never writes the playing file to disk; Download writes to the media folder.").
+			Style(s.FontSize(10), s.TextColor(p.faint))
 	})
 }
 
-func (a *app) clientSettings(c *ui.Context, p palette) {
-	settingsCard(c, p, "Torrent client", "Torre runs a full BitTorrent client in the app: DHT, trackers, peer exchange and seeding.", func() {
-		ui.Row(c).Gap(20).Wrap().Children(func() {
-			ui.Column(c).Gap(2).Width(200).Children(func() {
-				ui.Text(c, "Seed completed downloads").FontSize(11.5).TextColor(p.text)
-				ui.Text(c, "Shares back while Torre is open.").FontSize(10).TextColor(p.faint)
+func (a *app) clientSettings(p palette) {
+	settingsCard(p, "Torrent client", "Torre runs a full BitTorrent client in the app: DHT, trackers, peer exchange and seeding.", func() {
+		ui.Row().Style(s.Gap(20), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Width(200)).Children(func() {
+				ui.Text("Seed completed downloads").Style(s.FontSize(11.5), s.TextColor(p.text))
+				ui.Text("Shares back while Torre is open.").Style(s.FontSize(10), s.TextColor(p.faint))
 			})
-			ui.Switch(c, &a.editSeed)
-			ui.Column(c).Gap(4).Width(220).Children(func() {
-				ui.Text(c, "Peers per torrent").FontSize(11).TextColor(p.muted)
-				conns := float64(a.editConns)
-				if ui.NumberInput(c, &conns, 10, 300, 5).Width(150).Label("Peers per torrent").Changed() {
-					a.editConns = int(conns)
-				}
+			seedSig := ui.NewSignal(a.editSeed)
+			ui.Switch(seedSig, "").OnChange(func() { a.editSeed = seedSig.Peek() })
+			ui.Column().Style(s.Gap(4), s.Width(220)).Children(func() {
+				ui.Text("Peers per torrent").Style(s.FontSize(11), s.TextColor(p.muted))
+				conns := ui.NewSignal(float64(a.editConns))
+				ui.NumberInput(conns, 10, 300, 5).OnChange(func() { a.editConns = int(conns.Peek()) }).Style(s.Width(150)).Label("Peers per torrent")
 			})
 		})
-		ui.Row(c).Gap(18).Wrap().Children(func() {
-			ui.Column(c).Gap(2).Width(230).Children(func() {
-				ui.Text(c, "Ask before removing downloads").FontSize(11.5).TextColor(p.text)
-				ui.Text(c, "Keeps a stray click from deleting media.").FontSize(10).TextColor(p.faint)
+		ui.Row().Style(s.Gap(18), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Width(230)).Children(func() {
+				ui.Text("Ask before removing downloads").Style(s.FontSize(11.5), s.TextColor(p.text))
+				ui.Text("Keeps a stray click from deleting media.").Style(s.FontSize(10), s.TextColor(p.faint))
 			})
-			ui.Switch(c, &a.editConfirm)
+			confirmSig := ui.NewSignal(a.editConfirm)
+			ui.Switch(confirmSig, "").OnChange(func() { a.editConfirm = confirmSig.Peek() })
 		})
-		ui.Textf(c, "Listening on port %d · %s", a.engine.LocalPort(), "DHT and PEX on").FontSize(10).TextColor(p.faint)
+		ui.Textf("Listening on port %d · %s", a.engine.LocalPort(), "DHT and PEX on").Style(s.FontSize(10), s.TextColor(p.faint))
 	})
 }
 
-func (a *app) scrapeSettings(c *ui.Context, p palette) {
-	settingsCard(c, p, "Scraping", "Torre reads the uploader pages you follow and keeps each release in SQLite with the time it was scraped.", func() {
-		ui.Row(c).Gap(20).Wrap().Children(func() {
-			ui.Column(c).Gap(2).Width(210).Children(func() {
-				ui.Text(c, "Scrape automatically").FontSize(11.5).TextColor(p.text)
-				ui.Text(c, "At launch and every 20 minutes.").FontSize(10).TextColor(p.faint)
+func (a *app) scrapeSettings(p palette) {
+	settingsCard(p, "Scraping", "Torre reads the uploader pages you follow and keeps each release in SQLite with the time it was scraped.", func() {
+		ui.Row().Style(s.Gap(20), s.Wrap(true)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Width(200)).Children(func() {
+				ui.Text("Scrape at startup").Style(s.FontSize(11.5), s.TextColor(p.text))
+				ui.Text("Once each time Torre opens.").Style(s.FontSize(10), s.TextColor(p.faint))
 			})
-			ui.Switch(c, &a.editAuto)
-			ui.Column(c).Gap(4).Width(210).Children(func() {
-				ui.Text(c, "Pages per uploader").FontSize(11).TextColor(p.muted)
-				pages := float64(a.editPages)
-				if ui.NumberInput(c, &pages, 1, 100, 1).Width(150).Label("Pages per uploader").Changed() {
-					a.editPages = int(pages)
-				}
+			autoSig := ui.NewSignal(a.editAuto)
+			ui.Switch(autoSig, "").OnChange(func() { a.editAuto = autoSig.Peek() })
+			ui.Column().Style(s.Gap(4), s.Width(210)).Children(func() {
+				ui.Text("Pages per uploader").Style(s.FontSize(11), s.TextColor(p.muted))
+				pagesSig := ui.NewSignal(float64(a.editPages))
+				ui.NumberInput(pagesSig, 1, 100, 1).OnChange(func() { a.editPages = int(pagesSig.Peek()) }).Style(s.Width(150)).Label("Pages per uploader")
 			})
-			ui.Spacer(c)
-			if b := textButton(c, p, "settings-scrape", "refresh", "Scrape now"); b.Clicked() {
+			ui.Spacer()
+			b := textButton(p, "settings-scrape", "refresh", "Scrape now")
+			b.OnClick(func() {
+				defer a.touch()
 				a.applySettings()
 				a.startScrape()
-			}
-		})
-		ui.Divider(c)
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).Gap(2).Children(func() {
-				ui.Text(c, "UPLOADERS & FEEDS").FontSize(9.5).Bold().LetterSpacing(1.2).TextColor(p.faint)
-				ui.Textf(c, "%d sources · Pirate Bay mirrors, RSS and Atom feeds, magnet pages", len(a.sources)).FontSize(10.5).TextColor(p.muted)
 			})
-			if b := textButton(c, p, "settings-sources", "users", "Manage sources"); b.Clicked() {
+		})
+		ui.Row().Style(s.Gap(20), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Gap(4), s.Width(200)).Children(func() {
+				ui.Text("Repeat while open").Style(s.FontSize(11.5), s.TextColor(p.text))
+				ui.Text("Scrapes on this interval.").Style(s.FontSize(10), s.TextColor(p.faint))
+			})
+			schedule := ui.NewSignal(a.editSchedule)
+			ui.Select(schedule, scrapeScheduleLabels()).OnChange(func() { a.editSchedule = schedule.Peek() }).Style(s.Width(200)).Label("Scheduled scrapes")
+			ui.Textf("Next scheduled scrape: %s.", a.nextScrapeLabel()).Style(s.FontSize(10.5), s.TextColor(p.muted))
+		})
+		ui.Text("Scheduled scrapes repeat while Torre is open. Press Save to apply a new interval.").
+			Style(s.FontSize(10), s.TextColor(p.faint))
+		ui.Divider()
+		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+				ui.Text("UPLOADERS & FEEDS").Style(s.FontSize(9.5), s.FontWeight(s.Bold), s.LetterSpacing(1.2), s.TextColor(p.faint))
+				ui.Textf("%d sources · Pirate Bay mirrors, RSS and Atom feeds, magnet pages", len(a.sources)).Style(s.FontSize(10.5), s.TextColor(p.muted))
+			})
+			b := textButton(p, "settings-sources", "users", "Manage sources")
+			b.OnClick(func() {
+				defer a.touch()
 				a.goTo("sources")
-			}
+			})
 		})
 	})
 }
 
-func (a *app) appearanceSettings(c *ui.Context, p palette) {
-	settingsCard(c, p, "Appearance", "Torre follows the system, or stays dark for the cinema. Pick an accent color to make it yours.", func() {
-		ui.Row(c).Gap(8).Children(func() {
+func (a *app) appearanceSettings(p palette) {
+	settingsCard(p, "Appearance", "Torre follows the system, or stays dark for the cinema. Pick an accent color to make it yours.", func() {
+		ui.Row().Style(s.Gap(8)).Children(func() {
 			for _, option := range []string{"system", "dark", "light"} {
 				option := option
 				label := strings.ToUpper(option[:1]) + option[1:]
-				if b := chip(c, p, "appearance-"+option, label, a.editAppearance == option); b.Clicked() {
+				b := chip(p, "appearance-"+option, label, a.editAppearance == option)
+				b.OnClick(func() {
+					defer a.touch()
 					a.setAppearance(option)
-				}
+				})
 			}
 		})
-		ui.Divider(c)
-		ui.Column(c).Gap(8).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Accent color").FontSize(11.5).TextColor(p.text).Grow(1)
-				ui.Text(c, accentPresetFor(a.editAccent).label).FontSize(10.5).TextColor(p.muted)
+		ui.Divider()
+		ui.Column().Style(s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Align(s.Center)).Children(func() {
+				ui.Text("Accent color").Style(s.FontSize(11.5), s.TextColor(p.text), s.Grow(1))
+				ui.Text(accentPresetFor(a.editAccent).label).Style(s.FontSize(10.5), s.TextColor(p.muted))
 			})
-			ui.Row(c).Gap(8).Wrap().Children(func() {
+			ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 				for _, preset := range accentPresets {
 					preset := preset
-					if b := colorChip(c, p, "accent-"+preset.id, preset.label, preset.swatch(p.dark), a.editAccent == preset.id); b.Clicked() {
+					b := colorChip(p, "accent-"+preset.id, preset.label, preset.swatch(p.dark), a.editAccent == preset.id)
+					b.OnClick(func() {
+						defer a.touch()
 						a.setAccent(preset.id)
-					}
+					})
 				}
 			})
 		})
@@ -256,24 +285,31 @@ func (a *app) setAppearance(option string) {
 	a.notify("Appearance: " + strings.ToUpper(option[:1]) + option[1:])
 }
 
-func (a *app) dataSettings(c *ui.Context, p palette) {
-	settingsCard(c, p, "Data", "The library, downloads and settings live on this computer. Nothing is sent anywhere but The Pirate Bay and the torrent swarm.", func() {
-		ui.Column(c).Gap(4).Children(func() {
-			fieldRow(c, p, "Library", a.dbPath)
-			fieldRow(c, p, "Media", a.downloadDir)
-			fieldRow(c, p, "Version", mygo.App.Version())
+func (a *app) dataSettings(p palette) {
+	settingsCard(p, "Data", "The library, downloads and settings live on this computer. Nothing is sent anywhere but The Pirate Bay and the torrent swarm.", func() {
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			fieldRow(p, "Library", a.dbPath)
+			fieldRow(p, "Media", a.downloadDir)
+			fieldRow(p, "Version", mygo.App.Version())
 		})
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			if b := textButton(c, p, "open-data", "folder", "Open data folder"); b.Clicked() {
+		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+			var b ui.Element
+			b = textButton(p, "open-data", "folder", "Open data folder")
+			b.OnClick(func() {
+				defer a.touch()
 				_ = openPath(a.dataDir)
-			}
-			if b := textButton(c, p, "clear-transcodes", "trash", "Clear conversion cache"); b.Clicked() {
+			})
+			b = textButton(p, "clear-transcodes", "trash", "Clear conversion cache")
+			b.OnClick(func() {
+				defer a.touch()
 				a.stream.ClearCache()
 				a.notify("Conversion cache cleared")
-			}
-			if b := textButton(c, p, "open-db", "database", "Reveal library"); b.Clicked() {
+			})
+			b = textButton(p, "open-db", "database", "Reveal library")
+			b.OnClick(func() {
+				defer a.touch()
 				mygo.Shell.ShowItemInFolder(a.dbPath)
-			}
+			})
 		})
 	})
 }
@@ -302,6 +338,7 @@ func (a *app) applySettings() {
 	a.playbackMode = playbackModeFromLabel(a.editPlayback)
 	a.autoScrape = a.editAuto
 	a.scrapePages = max(1, a.editPages)
+	a.scrapeInterval = max(0, scrapeScheduleMinutes(a.editSchedule))
 	a.seed = a.editSeed
 	a.maxConns = max(10, a.editConns)
 	a.streamCacheMB = max(64, min(4096, a.editStreamCache))
@@ -315,6 +352,7 @@ func (a *app) applySettings() {
 	a.saveSetting("playback_mode", string(a.playbackMode))
 	a.saveSetting("auto_scrape", boolSetting(a.autoScrape))
 	a.saveSetting("scrape_pages", fmt.Sprint(a.scrapePages))
+	a.saveSetting("scrape_interval", fmt.Sprint(a.scrapeInterval))
 	a.saveSetting("seed", boolSetting(a.seed))
 	a.saveSetting("max_conns", fmt.Sprint(a.maxConns))
 	a.saveSetting("stream_cache_mb", fmt.Sprint(a.streamCacheMB))
@@ -328,6 +366,7 @@ func (a *app) applySettings() {
 	a.engine.SetSeed(a.seed)
 	a.engine.SetStreamCacheBytes(int64(a.streamCacheMB) << 20)
 	a.stream.SetFFmpeg(a.ffmpeg)
+	a.scheduleNextScrape()
 	a.editSaved = "Saved at " + time.Now().Format("15:04:05")
 	a.notify("Settings saved")
 	a.reload()

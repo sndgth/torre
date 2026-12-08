@@ -126,9 +126,13 @@ type Filter struct {
 	Watchlist  bool
 	Downloaded bool
 	MinSeeders int
-	Sort       string // recent, uploaded, seeders, size, name
-	Limit      int
-	Offset     int
+	// NewSince keeps releases first seen after this time. Zero keeps all.
+	NewSince time.Time
+	// Sort is recent, new, uploaded, seeders, size, name, title, year or
+	// relevance. Relevance orders search results by their match.
+	Sort   string
+	Limit  int
+	Offset int
 }
 
 // Open opens or creates the database at path.
@@ -209,6 +213,27 @@ func (s *Store) migrate(ctx context.Context) error {
 		`CREATE INDEX IF NOT EXISTS torrents_uploaded ON torrents(uploaded_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS torrents_seeders ON torrents(seeders DESC)`,
 		`CREATE INDEX IF NOT EXISTS torrents_kind ON torrents(kind)`,
+		`CREATE INDEX IF NOT EXISTS torrents_first_seen ON torrents(first_seen DESC)`,
+		// Full-text search keeps typing instant on a large library. It is
+		// an external-content table: the triggers keep it in step with the
+		// torrents table, and the search text stays the source of truth.
+		`CREATE VIRTUAL TABLE IF NOT EXISTS torrents_fts USING fts5(
+			search,
+			content='torrents',
+			content_rowid='rowid',
+			tokenize='unicode61 remove_diacritics 2',
+			prefix='2 3 4'
+		)`,
+		`CREATE TRIGGER IF NOT EXISTS torrents_ai AFTER INSERT ON torrents BEGIN
+			INSERT INTO torrents_fts(rowid, search) VALUES (new.rowid, new.search);
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS torrents_ad AFTER DELETE ON torrents BEGIN
+			INSERT INTO torrents_fts(torrents_fts, rowid, search) VALUES('delete', old.rowid, old.search);
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS torrents_au AFTER UPDATE OF search ON torrents BEGIN
+			INSERT INTO torrents_fts(torrents_fts, rowid, search) VALUES('delete', old.rowid, old.search);
+			INSERT INTO torrents_fts(rowid, search) VALUES (new.rowid, new.search);
+		END`,
 		`CREATE TABLE IF NOT EXISTS files (
 			info_hash TEXT NOT NULL,
 			idx INTEGER NOT NULL,
@@ -263,6 +288,15 @@ func (s *Store) migrate(ctx context.Context) error {
 	}
 	for _, c := range sourceCols {
 		_, _ = s.db.Execute(ctx, "ALTER TABLE sources ADD COLUMN "+c.name+" "+c.def)
+	}
+	// A library from before full-text search needs its index built once.
+	if s.GetSetting(ctx, "fts_built_v1", "") == "" {
+		if _, err := s.db.Execute(ctx, `INSERT INTO torrents_fts(torrents_fts) VALUES('rebuild')`); err != nil {
+			return fmt.Errorf("store: build the search index: %w", err)
+		}
+		if err := s.SetSetting(ctx, "fts_built_v1", "1"); err != nil {
+			return err
+		}
 	}
 	// Seed the shipped sources once. A source the user later removes stays
 	// removed instead of coming back on every launch.
@@ -419,7 +453,10 @@ func (s *Store) SavePage(ctx context.Context, sourceID string, torrents []scrape
 }
 
 func searchText(name string, info media.Info, uploader string) string {
-	parts := []string{name, info.Title, info.Quality, info.Source, info.Codec, info.Audio, info.Group, uploader, string(info.Kind)}
+	parts := []string{name, info.Title, info.Quality, info.Source, info.Codec, info.Audio, info.Group, uploader, string(info.Kind), info.Category}
+	if info.Year > 0 {
+		parts = append(parts, fmt.Sprint(info.Year))
+	}
 	if info.Season > 0 {
 		parts = append(parts, fmt.Sprintf("s%02de%02d", info.Season, info.Episode))
 	}
@@ -428,12 +465,43 @@ func searchText(name string, info media.Info, uploader string) string {
 
 // List returns torrents matching f.
 func (s *Store) List(ctx context.Context, f Filter) ([]Torrent, error) {
+	out, usedFTS, err := s.list(ctx, f, true)
+	if err != nil {
+		return nil, err
+	}
+	// FTS matches token prefixes, which is what typing wants. A query that
+	// looks for a word in the middle of a title still works: only when the
+	// index found nothing do we make one slower substring pass.
+	if usedFTS && len(out) == 0 {
+		out, _, err = s.list(ctx, f, false)
+		return out, err
+	}
+	return out, nil
+}
+
+func (s *Store) list(ctx context.Context, f Filter, useFTS bool) ([]Torrent, bool, error) {
 	var where []string
 	var args []any
-	if f.Query != "" {
-		for _, word := range strings.Fields(strings.ToLower(f.Query)) {
-			where = append(where, `search LIKE ?`)
-			args = append(args, "%"+word+"%")
+	join := ""
+	usedFTS := false
+	if query := strings.TrimSpace(f.Query); query != "" {
+		match := ftsQuery(query)
+		if useFTS && match != "" {
+			// The join keeps the FTS index in the query so a match can also
+			// order by its relevance.
+			join = ` JOIN torrents_fts ON torrents_fts.rowid=torrents.rowid`
+			where = append(where, `torrents_fts MATCH ?`)
+			args = append(args, match)
+			usedFTS = true
+		} else {
+			words := strings.Fields(strings.ToLower(query))
+			for _, word := range words {
+				where = append(where, `search LIKE ?`)
+				args = append(args, "%"+word+"%")
+			}
+			if len(words) == 0 {
+				where = append(where, `0`)
+			}
 		}
 	}
 	if f.Kind != "" && f.Kind != media.Other {
@@ -458,45 +526,58 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Torrent, error) {
 		where = append(where, `seeders>=?`)
 		args = append(args, f.MinSeeders)
 	}
+	if !f.NewSince.IsZero() {
+		where = append(where, `first_seen>?`)
+		args = append(args, f.NewSince.Unix())
+	}
 	where = append(where, `hidden=0`)
-	// The library opens on the newest uploads. "recent" is the scrape
-	// order, kept for the moment a user chooses it.
-	order := "uploaded_at DESC, last_scraped DESC"
+	// The library opens on the newest uploads. A release with no upload
+	// date falls back to when Torre first saw it, so a freshly scraped row
+	// is not buried at the bottom of the page.
+	order := `CASE WHEN uploaded_at>0 THEN uploaded_at ELSE first_seen END DESC, uploaded_at DESC, last_scraped DESC`
 	switch f.Sort {
 	case "recent":
-		order = "last_scraped DESC, seeders DESC"
+		order = `last_scraped DESC, seeders DESC`
+	case "new":
+		order = `first_seen DESC, uploaded_at DESC, seeders DESC`
 	case "uploaded":
-		order = "uploaded_at DESC, last_scraped DESC"
+		order = `CASE WHEN uploaded_at>0 THEN uploaded_at ELSE first_seen END DESC, uploaded_at DESC, last_scraped DESC`
 	case "seeders":
-		order = "seeders DESC, last_scraped DESC"
+		order = `seeders DESC, last_scraped DESC`
 	case "size":
-		order = "size DESC"
-	case "name":
-		order = "title COLLATE NOCASE ASC"
-	case "title":
-		order = "title COLLATE NOCASE ASC"
+		order = `size DESC`
+	case "name", "title":
+		order = `title COLLATE NOCASE ASC`
 	case "year":
-		order = "year DESC, title COLLATE NOCASE ASC"
+		order = `year DESC, title COLLATE NOCASE ASC`
+	case "relevance":
+		if join != "" {
+			order = `bm25(torrents_fts), seeders DESC, uploaded_at DESC`
+		} else {
+			order = `seeders DESC, uploaded_at DESC`
+		}
 	}
 	limit := f.Limit
 	if limit <= 0 {
 		limit = 5000
 	}
-	q := `SELECT ` + torrentColumns + ` FROM torrents`
+	q := `SELECT ` + torrentColumns + ` FROM torrents` + join
 	if len(where) > 0 {
 		q += ` WHERE ` + strings.Join(where, ` AND `)
 	}
-	q += ` ORDER BY ` + order + ` LIMIT ? OFFSET ?`
+	// The info hash breaks ties, so paging by LIMIT/OFFSET cannot repeat or
+	// skip a row when many releases share a date, score or seeder count.
+	q += ` ORDER BY ` + order + `, info_hash LIMIT ? OFFSET ?`
 	args = append(args, limit, f.Offset)
 	rows, err := s.db.Query(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	out := make([]Torrent, 0, len(rows.Values))
 	for _, v := range rows.Values {
 		out = append(out, torrentOf(v))
 	}
-	return out, nil
+	return out, usedFTS, nil
 }
 
 const torrentColumns = `info_hash,name,magnet,tpb_id,tpb_url,category,category_id,uploader,uploaded_at,size,seeders,leechers,
@@ -666,9 +747,35 @@ func (s *Store) ContinueWatching(ctx context.Context, limit int) ([]Torrent, err
 	return out, nil
 }
 
-// RecentlyAdded returns the most recently scraped torrents.
+// RecentlyAdded returns the releases Torre found most recently.
 func (s *Store) RecentlyAdded(ctx context.Context, limit int) ([]Torrent, error) {
-	return s.List(ctx, Filter{Sort: "recent", Limit: limit})
+	return s.List(ctx, Filter{Sort: "new", Limit: limit})
+}
+
+// CountNew counts releases first seen after since. Zero since counts all.
+func (s *Store) CountNew(ctx context.Context, since time.Time) (int, error) {
+	q := `SELECT COUNT(*) FROM torrents WHERE hidden=0`
+	args := []any{}
+	if !since.IsZero() {
+		q += ` AND first_seen>?`
+		args = append(args, since.Unix())
+	}
+	rows, err := s.db.Query(ctx, q, args...)
+	if err != nil {
+		return 0, err
+	}
+	if len(rows.Values) == 0 {
+		return 0, nil
+	}
+	return int(i64(rows.Values[0][0])), nil
+}
+
+// NewSince returns the releases first seen after since, newest first.
+func (s *Store) NewSince(ctx context.Context, since time.Time, limit int) ([]Torrent, error) {
+	if limit <= 0 {
+		limit = 12
+	}
+	return s.List(ctx, Filter{Sort: "new", NewSince: since, Limit: limit})
 }
 
 // GetSetting reads a setting, or def when it is not set.

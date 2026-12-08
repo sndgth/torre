@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -41,6 +42,7 @@ type app struct {
 	playbackMode   stream.Mode
 	autoScrape     bool
 	scrapePages    int
+	scrapeInterval int // minutes between scheduled scrapes; 0 keeps them off
 	seed           bool
 	maxConns       int
 	streamCacheMB  int
@@ -51,11 +53,22 @@ type app struct {
 	page             string
 	sourceFilter     string
 	query            string
+	querySig         *ui.Signal[string]
 	kindFilter       media.Kind
 	qualityFilter    string
 	sortBy           string
 	watchOnly        bool
-	list             ui.ListState
+	newOnly          bool
+	newSince         time.Time
+	newCount         int
+	newArrivals      []store.Torrent
+	listPageSize     int
+	listDone         bool
+	listLoading      bool
+	listGen          int
+	searchLoading    bool
+	searchFocused    bool
+	searchCancel     context.CancelFunc
 	selectedIndex    int
 	selectedHash     string
 	torrents         []store.Torrent
@@ -72,7 +85,6 @@ type app struct {
 	downloadStatuses map[string]torrents.Status
 	downloadPeers    map[string][]torrents.Peer
 	selectedDownload string
-	peerList         ui.ListState
 
 	// scraping
 	scraping      bool
@@ -83,9 +95,11 @@ type app struct {
 	scrapePagesAt int
 	scrapeNew     int
 	scrapeErrors  int
+	nextScrapeAt  time.Time // when the scheduled scrape is due
 
 	// discover searches the site itself, beyond the uploaders the app follows
 	discoverQuery    string
+	discoverQuerySig *ui.Signal[string]
 	discoverSearched string
 	discoverResults  []store.Torrent
 	discoverLoading  bool
@@ -116,15 +130,35 @@ type app struct {
 	playerVolume  float64
 	playerMuted   bool
 	playerSeek    float64
+	seekSig       *ui.Signal[float64]
+	volumeSig     *ui.Signal[float64]
 	seeking       bool
 	playStarted   time.Time
 	lastPlaySave  time.Time
 	playerFS      bool
-	playerStopped bool
-	// playerBackPending asks the next frame to close the player and show
-	// the empty player page. The Back button cannot do it while the top
-	// bar is still reading the torrent it would clear.
+	// playerReturn is the page to show when the player closes: the page
+	// playback started from, or the last page visited while it was open.
+	playerReturn string
+	// playerBackPending asks the next frame to close the player. A button
+	// handler cannot do it while the same frame still reads the torrent the
+	// close would clear.
 	playerBackPending bool
+
+	// subtitles
+	subtitleOpen      bool
+	subtitleTracks    []subtitleTrack
+	subtitleActive    int
+	subtitleOffset    float64
+	subtitleSize      float64
+	subtitleGen       int
+	subtitleErrOnce   bool
+	subtitleProbeDone bool   // the embedded-track listing finished
+	subtitleProbeNote string // why embedded tracks could not be listed
+	// subtitleCtx bounds the work for the video that is playing: closing it
+	// stops a probe or an extraction that is still running.
+	subtitleCtx    context.Context
+	subtitleCancel context.CancelFunc
+	subtitleLoad   context.CancelFunc
 
 	// player chrome (full screen controls) state
 	playerChromeAt     time.Time
@@ -136,7 +170,9 @@ type app struct {
 	// dialogs and settings editing
 	addOpen       bool
 	addHash       string
+	addHashSig    *ui.Signal[string]
 	addMagnet     string
+	addMagnetSig  *ui.Signal[string]
 	addError      string
 	streamHash    string
 	streamMagnet  string
@@ -144,6 +180,7 @@ type app struct {
 	removeOpen    bool
 	removeHash    string
 	removeData    bool
+	removeDataSig *ui.Signal[bool]
 	aboutOpen     bool
 	shortcutsOpen bool
 	modeOpen      bool
@@ -152,6 +189,7 @@ type app struct {
 	editFfmpeg      string
 	editPages       int
 	editAuto        bool
+	editSchedule    string // scrape interval label, as the settings select shows it
 	editSeed        bool
 	editConns       int
 	editStreamCache int
@@ -174,26 +212,44 @@ type app struct {
 	toast      string
 	toastUntil time.Time
 	frame      int
+	version    *ui.Signal[int]
 }
 
 func newApp() *app {
-	return &app{
+	a := &app{
 		page:             "dashboard",
+		querySig:         ui.NewSignal(""),
+		addHashSig:       ui.NewSignal(""),
+		addMagnetSig:     ui.NewSignal(""),
+		removeDataSig:    ui.NewSignal(false),
+		discoverQuerySig: ui.NewSignal(""),
+		seekSig:          ui.NewSignal(0.0),
+		volumeSig:        ui.NewSignal(1.0),
 		kindFilter:       "",
 		sortBy:           "uploaded",
 		selectedIndex:    -1,
 		selectedHash:     "",
 		playerVolume:     1,
+		subtitleActive:   -1,
+		subtitleSize:     20,
 		playbackMode:     stream.Remux,
 		sourceKind:       scraper.KindPirateBay,
 		discoverSort:     scraper.SearchSortSeeders,
 		discoverPageNum:  1,
+		listPageSize:     300,
 		downloadStatuses: map[string]torrents.Status{},
 		downloadPeers:    map[string][]torrents.Peer{},
 	}
+	return a
 }
 
 func main() {
+	// MyGo 1.0's Vulkan path panics in its Linux layout callback on some
+	// Intel drivers (Ivy Bridge, Mesa hasvk), leaving a white window. Use
+	// the CPU renderer there unless the user asks for a GPU explicitly.
+	if runtime.GOOS == "linux" && os.Getenv("MYGO_GPU") == "" {
+		_ = os.Setenv("MYGO_GPU", "0")
+	}
 	a := newApp()
 	mygo.App.WhenReady(a.start)
 	mygo.App.OnQuit(a.shutdown)
@@ -264,6 +320,9 @@ func (a *app) start() {
 	a.reload()
 	a.resumeDownloads()
 	go a.ticker()
+	// Automatic scraping happens once, at startup; repeating scrapes follow
+	// the schedule set in Settings.
+	a.scheduleNextScrape()
 	if a.autoScrape {
 		last := a.stats.LastScrape
 		if last.IsZero() || time.Since(last) > 20*time.Minute {
@@ -281,6 +340,12 @@ func (a *app) shutdown() {
 	if a.discoverCancel != nil {
 		a.discoverCancel()
 	}
+	if a.searchCancel != nil {
+		a.searchCancel()
+	}
+	if a.subtitleCancel != nil {
+		a.subtitleCancel()
+	}
 	a.savePlayback()
 	if a.player != nil {
 		a.player.Close()
@@ -292,6 +357,9 @@ func (a *app) shutdown() {
 		a.engine.Close()
 	}
 	if a.store != nil {
+		// The next launch treats only what arrives after this session as
+		// new. A crash falls back to the launch time written at startup.
+		_ = a.store.SetSetting(context.Background(), "last_library_visit", time.Now().Format(time.RFC3339))
 		a.store.Close()
 	}
 }
@@ -316,6 +384,7 @@ func (a *app) loadSettings() {
 	if a.scrapePages < 1 {
 		a.scrapePages = 1
 	}
+	a.scrapeInterval = max(0, a.store.GetInt(ctx, "scrape_interval", 0))
 	a.seed = a.store.GetBool(ctx, "seed", true)
 	a.maxConns = a.store.GetInt(ctx, "max_conns", 60)
 	if a.maxConns < 10 {
@@ -325,10 +394,22 @@ func (a *app) loadSettings() {
 	a.streamCacheMB = max(64, min(4096, a.streamCacheMB))
 	a.confirmRemove = a.store.GetBool(ctx, "confirm_remove", true)
 	a.resumePlayback = a.store.GetBool(ctx, "resume_playback", true)
+	// New arrivals are what a scrape found since the app was last opened.
+	// A first launch looks back a week, so it does not greet the user with
+	// the whole library as new.
+	lastVisit, _ := time.Parse(time.RFC3339, a.store.GetSetting(ctx, "last_library_visit", ""))
+	if lastVisit.IsZero() {
+		lastVisit = time.Now().Add(-7 * 24 * time.Hour)
+	}
+	a.newSince = lastVisit
+	_ = a.store.SetSetting(ctx, "last_library_visit", time.Now().Format(time.RFC3339))
+	size := a.store.GetInt(ctx, "subtitle_size", 20)
+	a.subtitleSize = float64(max(12, min(48, size)))
 	a.editDownloadDir = a.downloadDir
 	a.editFfmpeg = a.ffmpeg
 	a.editPages = a.scrapePages
 	a.editAuto = a.autoScrape
+	a.editSchedule = scrapeScheduleLabel(a.scrapeInterval)
 	a.editSeed = a.seed
 	a.editConns = a.maxConns
 	a.editStreamCache = a.streamCacheMB
@@ -348,6 +429,7 @@ func (a *app) saveSetting(key, value string) {
 func (a *app) notify(msg string) {
 	a.toast = msg
 	a.toastUntil = time.Now().Add(4 * time.Second)
+	a.touch()
 }
 
 // setMenu builds the application menu.
@@ -388,53 +470,60 @@ func (a *app) setMenu() {
 func (a *app) onUI(fn func()) {
 	if a.win == nil {
 		fn()
+		a.touch()
 		return
 	}
-	a.win.Update(fn)
+	a.win.Update(func() {
+		fn()
+		a.touch()
+	})
 }
 
-// goTo shows a page.
+// touch asks the window to build the view again from the app's state.
+func (a *app) touch() {
+	if a.version != nil {
+		a.version.Update(func(v int) int { return v + 1 })
+	}
+}
+
+// goTo shows a page. Leaving a playing torrent through the sidebar or the
+// menu remembers that page, so closing the player comes back to it.
 func (a *app) goTo(page string) {
+	if a.page == "player" && page != "player" && a.playTorrent != nil {
+		a.playerReturn = page
+	}
 	if a.page != page {
 		a.page = page
 	}
 	if page != "player" {
 		a.playerFS = false
 	}
+	a.cancelListLoad()
 	a.reload()
+	a.touch()
 }
 
 // reload reads the data the current page shows.
 func (a *app) reload() {
 	ctx := context.Background()
+	a.cancelListLoad()
 	a.stats, _ = a.store.Stats(ctx)
 	a.sources, _ = a.store.Sources(ctx)
 	a.sourceCounts, _ = a.store.SourceCounts(ctx)
 	a.downloads, _ = a.store.Downloads(ctx)
 	switch a.page {
 	case "dashboard", "search", "watchlist":
-		f := store.Filter{
-			Query:     a.query,
-			Kind:      a.kindFilter,
-			Quality:   a.qualityFilter,
-			SourceID:  a.sourceFilter,
-			Watchlist: a.page == "watchlist" || a.watchOnly,
-			Sort:      a.sortBy,
-			Limit:     5000,
-		}
-		if a.page == "watchlist" {
-			f.Kind = ""
-			f.Watchlist = true
-			f.Sort = "recent"
-		}
-		if a.page == "search" {
-			f.Sort = "seeders"
-		}
-		list, err := a.store.List(ctx, f)
+		a.newCount, _ = a.store.CountNew(ctx, a.newSince)
+		a.newArrivals, _ = a.store.NewSince(ctx, a.newSince, 12)
+	}
+	switch a.page {
+	case "dashboard", "search", "watchlist":
+		list, err := a.store.List(ctx, a.libraryFilter(a.listPageSize))
 		if err != nil {
 			a.notify("Could not read the library: " + err.Error())
 		}
 		a.torrents = list
+		a.listDone = len(list) < a.listPageSize
 		a.continueWatching, _ = a.store.ContinueWatching(ctx, 10)
 	case "discover":
 		a.torrents = a.discoverResults
@@ -444,6 +533,7 @@ func (a *app) reload() {
 		a.syncSelection()
 	}
 	a.loadDownloadStatuses()
+	a.touch()
 }
 
 // syncSelection points the detail panel at the selected release after the
@@ -490,7 +580,12 @@ func (a *app) ticker() {
 		if a.win == nil || a.win.IsDestroyed() {
 			return
 		}
-		a.win.Update(func() { a.tick() })
+		a.win.Update(func() {
+			a.tick()
+			if a.page == "downloads" || a.page == "player" || a.scraping {
+				a.touch()
+			}
+		})
 	}
 }
 
@@ -502,6 +597,7 @@ func (a *app) tick() {
 		if a.player != nil {
 			if !a.seeking {
 				a.playerSeek = a.player.Position().Seconds()
+				a.seekSig.Set(a.playerSeek)
 			}
 			if a.player.Err() != nil && a.playError == "" {
 				a.playError = a.player.Err().Error()
@@ -515,11 +611,11 @@ func (a *app) tick() {
 	if a.toast != "" && time.Now().After(a.toastUntil) {
 		a.toast = ""
 	}
-	if a.page == "downloads" || a.page == "player" || a.scraping {
+	if a.page == "downloads" || a.page == "player" {
 		a.reload()
 	}
 	if a.frame%60 == 0 {
-		a.autoScrapeTick()
+		a.scheduledScrapeTick()
 	}
 }
 

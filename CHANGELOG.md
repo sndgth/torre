@@ -18,6 +18,28 @@ pushes; CI does the rest. See [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
 ### Added
 
+- **Instant library search.** Releases are indexed in SQLite FTS5, with
+  prefix matching while you type and relevance ordering on the Search page.
+  Typing is debounced, queries run off the UI thread, a newer query cancels
+  the old one, and results load 300 rows at a time as you scroll. The empty
+  state now explains a search with no matches and offers to clear it.
+- **Fresh discoveries.** A "New to Torre" order, a **New** filter, a "Fresh
+  from the scrape" strip and NEW badges make releases found by the latest
+  scrape easy to explore. Releases whose source gives no upload date are
+  ordered by when Torre first saw them, and their row shows that time.
+- **Movable list rows.** Search results and filtered lists now glide to their
+  places, and the chosen row keeps its accent while the search field has the
+  keyboard focus.
+- [ROADMAP.md](ROADMAP.md): an audit of MyGo 0.9 → 1.0, the features adopted
+  now, and the plan for the retained-view migration and desktop integrations.
+- **Subtitles** in the player: a CC menu finds sidecar subtitle files in the
+  torrent, reads subtitle tracks embedded in the video with FFprobe/FFmpeg,
+  and imports `.srt`, `.vtt`, `.ass`, `.ssa` and text `.sub` files from disk.
+  Captions can be turned on and off, delayed by half a second at a time, and
+  resized. Press `C` to toggle them.
+- `scripts/install-local.sh` builds and installs the app for the current user,
+  then checks that the menu entry and icon point at `~/.local/torre.app`
+  rather than the project's `build/` directory.
 - A **Discover** page that searches The Pirate Bay itself, beyond the
   uploaders Torre follows. Results can be ordered by seeders, newest, oldest
   or largest, filtered to films, HD films, TV or HD TV, and paged through the
@@ -27,9 +49,27 @@ pushes; CI does the rest. See [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 - Search results keep the uploader column the site prints next to each row.
 - The application menu adds **Discover Torrents…** (`CmdOrCtrl+8`), and the
   keyboard shortcuts list covers it.
+- **Scheduled scrapes** in Settings: repeat a scrape every 30 minutes, hour,
+  3, 6 or 12 hours, or day while Torre is open, or keep the repeat off. The
+  Scraping card shows when the next one is due.
 
 ### Changed
 
+- **Search and the library load incrementally.** The dashboard, Search and
+  Watchlist read a page at a time instead of up to 5,000 rows, and the next
+  page loads as the list nears its end.
+- **The dashboard's sort menu adds "New to Torre"** for the releases the last
+  scrape discovered, alongside the existing upload, scrape, seeder, size and
+  title orders.
+- **MyGo is updated from 0.9.0 to 1.0.0-beta.4**, and the native UI is
+  migrated to the retained, signal-based 1.0 API: styles are attribute
+  bundles, lists/tables use the 1.0 item APIs, inputs use signals, menus use
+  `OnClick`, and clipboard access uses `Context.Clipboard`. The view rebuilds
+  through a version signal when app state changes; fine-grained signals are
+  the next roadmap step. Linux now needs GTK 4.14.
+- **Automatic scraping now happens only at startup.** The Scraping settings
+  call the toggle **Scrape at startup**, it can be turned off, and the repeat
+  that ran every 20 minutes is now the opt-in schedule above.
 - **Remux is the default playback mode.** It copies the video into HLS and
   re-encodes only the audio, for consistent playback across containers. Auto
   and Direct remain available when the extra FFmpeg pass is too heavy.
@@ -37,6 +77,44 @@ pushes; CI does the rest. See [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
   middle of the page instead of a field in the top bar. Categories and example
   searches sit beneath it, and the same field stays above the results after a
   search.
+
+### Fixed
+
+- **Torre opens on Linux even when the GPU driver cannot draw the 1.0
+  renderer.** MyGo 1.0's Vulkan layout path panics on some Intel drivers
+  (Ivy Bridge/Mesa hasvk) after opening a white window. Torre now starts on
+  the CPU renderer unless `MYGO_GPU` is set explicitly; set it to `1` to opt
+  back into Vulkan.
+- **The library search field keeps focus while you type.** Rebuilding the
+  1.0 view after every keystroke dropped keyboard focus after the first
+  character. Text inputs now update their signals in place, and the search
+  field restores focus when a debounced result rebuilds the page.
+- **Typing in the library search no longer stalls or flickers.** Every
+  keystroke and every Delete used to read the whole library on the UI thread;
+  now a short debounce and a cancelable background query keep the old rows on
+  screen until the new ones are ready.
+- **Undated scraped releases no longer sink to the bottom.** The upload sort
+  falls back to the time Torre first saw a release, so a source that omits the
+  upload date still shows its newest discoveries at the top.
+- **Closing the player returns to the page you were on.** Back, Stop, Cancel
+  and the error page's Back button used to land on the Dashboard, or on an
+  empty Player page, whichever the button was. They now all return to the
+  page playback started from, updated to the last page visited while the
+  player kept running; only playback started from the empty Player falls back
+  to the Dashboard.
+- Embedded subtitles now work on a torrent. Listing the tracks looks further
+  into the file and is retried once, since a torrent that just started may
+  not serve the parts the listing needs yet. Machines with FFmpeg but no
+  FFprobe read the track list from FFmpeg's own input report, and a failed
+  listing is explained in the subtitle menu instead of being silent. While
+  the listing runs the menu says it is still looking, rather than saying no
+  tracks were found.
+- Extracting an embedded subtitle track no longer stops after three minutes.
+  Reading the track demuxes the whole video, so over a torrent the rest of the
+  file has to arrive; Torre now waits for it instead of reporting
+  `signal: killed`, and stops only when the video is closed or another track is
+  picked. Bitmap tracks (PGS, VobSub) get a clear message rather than an
+  FFmpeg error.
 
 ## [0.2.0] - 2026-11-26
 
@@ -118,6 +196,13 @@ pushes; CI does the rest. See [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 
 ### Fixed
 
+- Removing a download with **Also delete the files from disk** now actually
+  deletes them. Torre only deleted files while the torrent was still running in
+  the current session, so a completed download, or any download from an earlier
+  run, left its media in the download folder even though the entry disappeared
+  from Downloads. The folder recorded when the download started is now used,
+  the space freed is reported, and a delete that fails keeps the entry in
+  Downloads so it can be tried again.
 - The player **Back** button no longer closes the whole app. It previously
   cleared `playTorrent` while the same frame was still reading
   `playTorrent.Title`, causing a nil-pointer panic. The close is now queued for

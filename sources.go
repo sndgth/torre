@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/torre/app/internal/scraper"
@@ -101,112 +102,115 @@ func sourceKindIcon(src scraper.Source) string {
 
 // sourcesPage manages uploaders from The Pirate Bay or any compatible
 // mirror, RSS and Atom feeds, and pages that list magnet links.
-func (a *app) sourcesPage(c *ui.Context, p palette) {
-	ui.Scroll(c).Grow(1).Children(func() {
-		ui.Column(c).Padding(24, 26, 30, 26).Gap(16).MaxWidth(900).Children(func() {
-			ui.Row(c).Gap(14).AlignItems(ui.End).Children(func() {
-				ui.Column(c).Gap(4).Grow(1).Children(func() {
-					ui.Text(c, "Sources & uploaders").FontSize(21).Bold().TextColor(p.text)
-					ui.Text(c, "Follow uploaders on any Pirate Bay mirror, or bring a film or TV feed or magnet page from another site.").
-						FontSize(12).TextColor(p.muted).Wrap()
+func (a *app) sourcesPage(p palette) {
+	ui.ScrollView().Style(style.Grow(1)).Children(func() {
+		ui.Column().Style(style.Padding(24, 26, 30, 26), style.Gap(16), style.MaxWidth(900)).Children(func() {
+			ui.Row().Style(style.Gap(14), style.Align(style.End)).Children(func() {
+				ui.Column().Style(style.Gap(4), style.Grow(1)).Children(func() {
+					ui.Text("Sources & uploaders").Style(style.FontSize(21), style.FontWeight(style.Bold), style.TextColor(p.text))
+					ui.Text("Follow uploaders on any Pirate Bay mirror, or bring a film or TV feed or magnet page from another site.").
+						Style(style.FontSize(12), style.TextColor(p.muted))
 				})
-				if b := accentButton(c, p, "sources-scrape-all", "refresh", "Scrape all"); b.Clicked() {
+				b := accentButton(p, "sources-scrape-all", "refresh", "Scrape all")
+				b.OnClick(func() {
+					defer a.touch()
 					a.startScrape()
-				}
+				})
 			})
 
-			ui.Column(c).Gap(8).Children(func() {
+			ui.Column().Style(style.Gap(8)).Children(func() {
 				if len(a.sources) == 0 {
-					emptyState(c, p, "users", "No sources yet", "Add an uploader, feed or magnet page below.", nil)
+					emptyState(p, "users", "No sources yet", "Add an uploader, feed or magnet page below.", nil)
 				}
 				for _, src := range a.sources {
-					a.sourceRow(c, p, src)
+					a.sourceRow(p, src)
 				}
 			})
 
-			settingsCard(c, p, a.sourceFormTitle(), a.sourceFormHint(), func() {
-				kindLabel := sourceKindLabel(a.sourceKind)
-				ui.Row(c).Gap(12).Wrap().Children(func() {
-					ui.Column(c).Gap(5).Width(230).Children(func() {
-						ui.Text(c, "Source type").FontSize(11).TextColor(p.muted)
-						if ui.Select(c, &kindLabel, sourceKindLabels()).Label("Source type").Changed() {
-							a.sourceKind = sourceKindFromLabel(kindLabel)
+			settingsCard(p, a.sourceFormTitle(), a.sourceFormHint(), func() {
+				kindLabel := ui.NewSignal(sourceKindLabel(a.sourceKind))
+				ui.Row().Style(style.Gap(12), style.Wrap(true)).Children(func() {
+					ui.Column().Style(style.Gap(5), style.Width(230)).Children(func() {
+						ui.Text("Source type").Style(style.FontSize(11), style.TextColor(p.muted))
+						ui.Select(kindLabel, sourceKindLabels()).OnChange(func() {
+							a.sourceKind = sourceKindFromLabel(kindLabel.Peek())
 							a.sourceMsg = ""
-						}
+						}).Label("Source type")
 					})
-					ui.Column(c).Gap(5).Grow(1).MinWidth(220).Children(func() {
-						ui.Text(c, "Name").FontSize(11).TextColor(p.muted)
-						ui.TextInput(c.Key("source-label"), &a.sourceLabel).Label("Source name").
-							Placeholder("What Torre calls it, as in “Nyaa · SubsPlease”")
+					ui.Column().Style(style.Gap(5), style.Grow(1), style.MinWidth(220)).Children(func() {
+						ui.Text("Name").Style(style.FontSize(11), style.TextColor(p.muted))
+						a.sourceTextField(&a.sourceLabel, "What Torre calls it, as in “Nyaa · SubsPlease”", "source-label", "Source name")
 					})
 				})
 				switch (scraper.Source{Kind: a.sourceKind}).KindName() {
 				case scraper.KindExtTo:
-					ui.Column(c).Gap(5).Children(func() {
-						ui.Text(c, "Uploader browse URL").FontSize(11).TextColor(p.muted)
-						ui.TextInput(c.Key("source-extto"), &a.sourceURL).Label("Ext.to uploader page URL").
-							Placeholder("https://extto.org/browse/?filter=u=uindex&with_adult=1")
+					ui.Column().Style(style.Gap(5)).Children(func() {
+						ui.Text("Uploader browse URL").Style(style.FontSize(11), style.TextColor(p.muted))
+						a.sourceTextField(&a.sourceURL, "https://extto.org/browse/?filter=u=uindex&with_adult=1", "source-extto", "Ext.to uploader page URL")
 					})
-					ui.Text(c, "Torre reads the page's torrent rows and keeps only films and series.").
-						FontSize(10.5).TextColor(p.faint).Wrap()
+					ui.Text("Torre reads the page's torrent rows and keeps only films and series.").
+						Style(style.FontSize(10.5), style.TextColor(p.faint))
 				case scraper.KindRSS:
-					ui.Column(c).Gap(5).Children(func() {
-						ui.Text(c, "Feed URL").FontSize(11).TextColor(p.muted)
-						ui.TextInput(c.Key("source-feed"), &a.sourceURL).Label("RSS or Atom feed URL").
-							Placeholder("https://site.example/uploader/feed.xml")
+					ui.Column().Style(style.Gap(5)).Children(func() {
+						ui.Text("Feed URL").Style(style.FontSize(11), style.TextColor(p.muted))
+						a.sourceTextField(&a.sourceURL, "https://site.example/uploader/feed.xml", "source-feed", "RSS or Atom feed URL")
 					})
-					ui.Text(c, "The feed must include a magnet link in each item, often in its link, guid or description.").
-						FontSize(10.5).TextColor(p.faint).Wrap()
+					ui.Text("The feed must include a magnet link in each item, often in its link, guid or description.").
+						Style(style.FontSize(10.5), style.TextColor(p.faint))
 				case scraper.KindMagnet:
-					ui.Column(c).Gap(5).Children(func() {
-						ui.Text(c, "Page URL").FontSize(11).TextColor(p.muted)
-						ui.TextInput(c.Key("source-page"), &a.sourceURL).Label("Magnet page URL").
-							Placeholder("https://site.example/uploader/page")
+					ui.Column().Style(style.Gap(5)).Children(func() {
+						ui.Text("Page URL").Style(style.FontSize(11), style.TextColor(p.muted))
+						a.sourceTextField(&a.sourceURL, "https://site.example/uploader/page", "source-page", "Magnet page URL")
 					})
-					ui.Text(c, "Torre reads every magnet link on the page. Anchor text names the release when it can.").
-						FontSize(10.5).TextColor(p.faint).Wrap()
+					ui.Text("Torre reads every magnet link on the page. Anchor text names the release when it can.").
+						Style(style.FontSize(10.5), style.TextColor(p.faint))
 				default:
-					ui.Row(c).Gap(12).Wrap().Children(func() {
-						ui.Column(c).Gap(5).Grow(1).MinWidth(240).Children(func() {
-							ui.Text(c, "Site URL (optional)").FontSize(11).TextColor(p.muted)
-							ui.TextInput(c.Key("source-site"), &a.sourceBaseURL).Label("Pirate Bay site URL").
-								Placeholder(scraper.DefaultBaseURL)
+					ui.Row().Style(style.Gap(12), style.Wrap(true)).Children(func() {
+						ui.Column().Style(style.Gap(5), style.Grow(1), style.MinWidth(240)).Children(func() {
+							ui.Text("Site URL (optional)").Style(style.FontSize(11), style.TextColor(p.muted))
+							a.sourceTextField(&a.sourceBaseURL, scraper.DefaultBaseURL, "source-site", "Pirate Bay site URL")
 						})
-						ui.Column(c).Gap(5).Grow(1).MinWidth(180).Children(func() {
-							ui.Text(c, "Uploader username").FontSize(11).TextColor(p.muted)
-							ui.TextInput(c.Key("source-user"), &a.sourceUser).Label("Uploader username").
-								Placeholder("username")
+						ui.Column().Style(style.Gap(5), style.Grow(1), style.MinWidth(180)).Children(func() {
+							ui.Text("Uploader username").Style(style.FontSize(11), style.TextColor(p.muted))
+							a.sourceTextField(&a.sourceUser, "username", "source-user", "Uploader username")
 						})
 					})
-					ui.Text(c, "Use any site that uses the Pirate Bay uploader page layout. Leave the site empty for piratebay.party.").
-						FontSize(10.5).TextColor(p.faint).Wrap()
+					ui.Text("Use any site that uses the Pirate Bay uploader page layout. Leave the site empty for piratebay.party.").
+						Style(style.FontSize(10.5), style.TextColor(p.faint))
 				}
 				if a.sourceMsg != "" {
-					ui.Text(c, a.sourceMsg).FontSize(10.5).TextColor(p.danger).Wrap()
+					ui.Text(a.sourceMsg).Style(style.FontSize(10.5), style.TextColor(p.danger))
 				}
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 					label := "Add source"
 					if a.editSourceID != "" {
 						label = "Save changes"
 					}
-					if b := accentButton(c, p, "source-save", "check", label); b.Clicked() {
+					var b ui.Element
+					b = accentButton(p, "source-save", "check", label)
+					b.OnClick(func() {
+						defer a.touch()
 						a.saveSourceForm()
-					}
+					})
 					if a.editSourceID != "" {
-						if b := textButton(c, p, "source-cancel-edit", "x", "Cancel"); b.Clicked() {
+						b = textButton(p, "source-cancel-edit", "x", "Cancel")
+						b.OnClick(func() {
+							defer a.touch()
 							a.resetSourceForm()
-						}
+						})
 					}
-					if b := textButton(c, p, "source-reset", "refresh", "Clear"); b.Clicked() {
+					b = textButton(p, "source-reset", "refresh", "Clear")
+					b.OnClick(func() {
+						defer a.touch()
 						a.resetSourceForm()
-					}
+					})
 				})
 			})
 
-			ui.Column(c).Padding(16, 18).Radius(14).Background(p.surface2).Border(1, p.border).Gap(8).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, icons["info"]).FontSize(14).TextColor(p.accent2)
-					ui.Text(c, "What Torre can follow").FontSize(12.5).Bold().TextColor(p.text)
+			ui.Column().Style(style.Padding(16, 18), style.Radius(14), style.Background(p.surface2), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(8)).Children(func() {
+				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Icon(icons["info"]).Style(style.FontSize(14), style.TextColor(p.accent2))
+					ui.Text("What Torre can follow").Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.TextColor(p.text))
 				})
 				for _, line := range []string{
 					"Pirate Bay uploaders: a username and an optional mirror domain.",
@@ -215,9 +219,9 @@ func (a *app) sourcesPage(c *ui.Context, p palette) {
 					"Magnet pages: a web page listing magnet links, named by their anchors.",
 					"Every source can be enabled, disabled, edited, deleted and scraped on its own.",
 				} {
-					ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
-						dot(c, p.accent, 5)
-						ui.Text(c, line).FontSize(11).TextColor(p.muted).Grow(1).Wrap()
+					ui.Row().Style(style.Gap(8), style.Align(style.Start)).Children(func() {
+						dot(p.accent, 5)
+						ui.Text(line).Style(style.FontSize(11), style.TextColor(p.muted), style.Grow(1))
 					})
 				}
 			})
@@ -226,44 +230,52 @@ func (a *app) sourcesPage(c *ui.Context, p palette) {
 }
 
 // sourceRow is one source in the list.
-func (a *app) sourceRow(c *ui.Context, p palette, src store.Source) {
-	ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(12, 14).Radius(13).
-		Background(p.surface).Border(1, p.border).Children(func() {
-		ui.Box(c).Size(36, 36).Radius(10).Background(p.surface2).Center().Children(func() {
-			ui.Icon(c, icons[sourceKindIcon(src.Aggregator())]).FontSize(17).TextColor(p.accent2)
+func (a *app) sourceRow(p palette, src store.Source) {
+	ui.Row().Style(style.Gap(12), style.Align(style.Center), style.Padding(12, 14), style.Radius(13), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border)).Children(func() {
+		ui.Box().Style(style.Width(36), style.Height(36)).Style(style.Radius(10), style.Background(p.surface2), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Icon(icons[sourceKindIcon(src.Aggregator())]).Style(style.FontSize(17), style.TextColor(p.accent2))
 		})
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, src.Label).FontSize(12.5).Bold().TextColor(p.text).SingleLine()
-				pill(c, sourceKindLabel(src.Kind), p.accent3, p.accent3.Alpha(0.14))
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+				ui.Text(src.Label).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.TextColor(p.text), style.SingleLine(true))
+				pill(sourceKindLabel(src.Kind), p.accent3, p.accent3.Alpha(0.14))
 			})
-			ui.Text(c, sourceDetails(src)).FontSize(10).TextColor(p.faint).SingleLine()
+			ui.Text(sourceDetails(src)).Style(style.FontSize(10), style.TextColor(p.faint), style.SingleLine(true))
 			meta := fmt.Sprintf("%s releases · %d pages · %s", count(a.sourceCounts[src.ID]), src.Pages, agoShort(src.LastScrape))
 			if src.LastError != "" {
 				meta = "Last scrape failed · " + src.LastError
 			}
-			ui.Text(c, meta).FontSize(10).TextColor(p.muted).SingleLine()
+			ui.Text(meta).Style(style.FontSize(10), style.TextColor(p.muted), style.SingleLine(true))
 		})
 		if src.LastError != "" {
-			ui.Icon(c, icons["alert"]).FontSize(13).TextColor(p.danger).Tooltip(src.LastError)
+			ui.Icon(icons["alert"]).Style(style.FontSize(13), style.TextColor(p.danger)).Tooltip(src.LastError)
 		}
-		enabled := src.Enabled
-		if ui.Switch(c, &enabled).Changed() {
-			_ = a.store.SetSourceEnabled(context.Background(), src.ID, enabled)
+		enabled := ui.NewSignal(src.Enabled)
+		ui.Switch(enabled, "").OnChange(func() {
+			_ = a.store.SetSourceEnabled(context.Background(), src.ID, enabled.Peek())
 			a.reload()
-		}
-		if b := iconButton(c, p, "source-run-"+src.ID, "refresh", "Scrape "+src.Label); b.Clicked() {
+		})
+		var b ui.Element
+		b = iconButton(p, "source-run-"+src.ID, "refresh", "Scrape "+src.Label)
+		b.OnClick(func() {
+			defer a.touch()
 			a.startScrapeSource(src)
-		}
-		if b := iconButton(c, p, "source-edit-"+src.ID, "settings", "Edit "+src.Label); b.Clicked() {
+		})
+		b = iconButton(p, "source-edit-"+src.ID, "settings", "Edit "+src.Label)
+		b.OnClick(func() {
+			defer a.touch()
 			a.editSource(src)
-		}
-		if b := iconButton(c, p, "source-open-"+src.ID, "external", "Open source page"); b.Clicked() {
+		})
+		b = iconButton(p, "source-open-"+src.ID, "external", "Open source page")
+		b.OnClick(func() {
+			defer a.touch()
 			openExternal(sourcePageURL(src.Aggregator()))
-		}
-		if b := iconButton(c, p, "source-delete-"+src.ID, "trash", "Remove "+src.Label); b.Clicked() {
+		})
+		b = iconButton(p, "source-delete-"+src.ID, "trash", "Remove "+src.Label)
+		b.OnClick(func() {
+			defer a.touch()
 			a.deleteSource(src)
-		}
+		})
 	})
 }
 
@@ -412,4 +424,12 @@ func sourceID(label string, existing []store.Source) string {
 			return candidate
 		}
 	}
+}
+
+func (a *app) sourceTextField(value *string, placeholder, key, label string) {
+	sig := ui.NewSignal(*value)
+	ui.TextInput(sig).OnChange(func() {
+		defer a.touch()
+		*value = sig.Peek()
+	}).Placeholder(placeholder).Key(key).Label(label)
 }

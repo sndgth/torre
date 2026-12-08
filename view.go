@@ -4,20 +4,31 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// view builds the window from the app's state.
-func (a *app) view(c *ui.Context) {
+// view makes the frame loop and the dynamic body that rebuilds it from the
+// app's state on every frame.
+func (a *app) view() {
+	a.version = ui.NewSignal(0)
+	ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.DynamicOn(func() int { return a.version.Get() }, func(int) { a.viewBody() })
+	})
+}
+
+// viewBody builds the window from the app's state. It runs again every
+// frame, as the pre-1.0 immediate view did.
+func (a *app) viewBody() {
+	c := ui.Current()
 	if a.playerBackPending {
 		a.playerBackPending = false
-		a.stopPlayer()
-		a.page = "player"
-		a.reload()
+		a.closePlayer()
 	}
 	p := a.currentPalette()
 	c.SetTheme(p.theme())
-	w, h := c.Size()
+	size := c.Size().Peek()
+	w, h := size.Width, size.Height
 	a.rowWidth = w
 	if a.win != nil {
 		// The window's state is read here so a full screen player can use
@@ -29,37 +40,37 @@ func (a *app) view(c *ui.Context) {
 			a.playerPointerKnown = false
 		}
 	}
-	bar := c.TitleBar()
+	bar := c.TitleBar().Peek()
 
 	if a.page == "player" && a.playerFS {
-		ui.Box(c).Fill().Background(ui.Hex("#000000")).Children(func() { a.playerPage(c, p, true) })
-		a.overlays(c, p)
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Hex("#000000"))).Children(func() { a.playerPage(p, true) })
+		a.overlays(p)
 		return
 	}
 
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Background(p.bg).Children(func() {
-		a.sidebar(c, p, bar)
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Stretch), style.Background(p.bg)).Children(func() {
+		a.sidebar(p, bar)
+		ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 			if a.page != "player" {
-				a.topbar(c, p, bar)
+				a.topbar(p, bar)
 			}
 			switch a.page {
 			case "stream":
-				a.streamPage(c, p)
+				a.streamPage(p)
 			case "sources":
-				a.sourcesPage(c, p)
+				a.sourcesPage(p)
 			case "discover":
-				a.discoverPage(c, p)
+				a.discoverPage(p)
 			case "downloads":
-				a.downloadsPage(c, p)
+				a.downloadsPage(p)
 			case "player":
-				a.playerPage(c, p, false)
+				a.playerPage(p, false)
 			case "settings":
-				a.settingsPage(c, p)
+				a.settingsPage(p)
 			case "watchlist":
-				a.dashboardPage(c, p, "Watchlist", "Saved for later")
+				a.dashboardPage(p, "Watchlist", "Saved for later")
 			case "search":
-				a.dashboardPage(c, p, "Search", "Find anything in your library")
+				a.dashboardPage(p, "Search", "Find anything in your library")
 			default:
 				title := "Dashboard"
 				subtitle := "Your torrent library, fresh from the scrape"
@@ -72,14 +83,14 @@ func (a *app) view(c *ui.Context) {
 						}
 					}
 				}
-				a.dashboardPage(c, p, title, subtitle)
+				a.dashboardPage(p, title, subtitle)
 			}
 		})
 		if a.detailVisible(w) {
-			a.detailPanel(c, p)
+			a.detailPanel(p)
 		}
 	})
-	a.overlays(c, p)
+	a.overlays(p)
 	_ = h
 }
 
@@ -96,155 +107,167 @@ func (a *app) detailVisible(w float32) bool {
 }
 
 // iconButton is a square, quiet button of one icon.
-func iconButton(c *ui.Context, p palette, key, name, label string) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Size(34, 34).Radius(10).Label(label).Tooltip(label).Cursor(ui.CursorPointer)
-	hover := b.Hovered()
-	press := b.Pressed()
-	ink := p.muted
-	switch {
-	case press:
-		b.Background(p.press)
-		ink = p.text
-	case hover:
-		b.Background(p.hover)
-		ink = p.text
-	}
+func iconButton(p palette, key, name, label string) ui.Element {
+	b := ui.ButtonBase().Key(key).Style(style.Width(34), style.Height(34)).Style(
+		style.Radius(10), style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(p.hover)),
+		style.Pressed(style.Background(p.press)),
+	).Label(label).Tooltip(label)
 	b.Children(func() {
-		ui.Icon(c, icons[name]).FontSize(17).TextColor(ink)
+		ui.Icon(icons[name]).Style(style.FontSize(17), style.TextColor(p.muted))
+	})
+	return b
+}
+
+// watchButton is the heart that saves a release. Once saved it stays filled
+// and tinted, so the state is visible after the pointer leaves the row.
+func watchButton(p palette, key string, on bool, label string) ui.Element {
+	name := "heart"
+	ink := p.muted
+	attrs := []style.Attr{
+		style.Radius(10), style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(p.hover)),
+		style.Pressed(style.Background(p.press)),
+	}
+	if on {
+		name = "heart-filled"
+		ink = p.accent
+		attrs = append(attrs,
+			style.Background(p.accent.Alpha(0.10)),
+			style.Hover(style.Background(p.accent.Alpha(0.18))),
+			style.Pressed(style.Background(p.accent.Alpha(0.24))),
+		)
+	}
+	b := ui.ButtonBase().Key(key).Style(style.Width(34), style.Height(34)).Style(attrs...).Label(label).Tooltip(label)
+	b.Children(func() {
+		ui.Icon(icons[name]).Style(style.FontSize(17), style.TextColor(ink))
 	})
 	return b
 }
 
 // textButton is a quiet button of an icon and a label.
-func textButton(c *ui.Context, p palette, key, name, label string) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Padding(8, 12).Radius(10).Label(label).Cursor(ui.CursorPointer).Gap(7)
-	hover := b.Hovered()
-	press := b.Pressed()
-	ink := p.text
-	switch {
-	case press:
-		b.Background(p.press)
-	case hover:
-		b.Background(p.hover)
-	default:
-		b.Background(p.surface2)
-	}
+func textButton(p palette, key, name, label string) ui.Element {
+	b := ui.ButtonBase().Key(key).Style(
+		style.Padding(8, 12), style.Radius(10), style.Cursor(style.CursorPointer), style.Gap(7),
+		style.Background(p.surface2),
+		style.Hover(style.Background(p.hover)),
+		style.Pressed(style.Background(p.press)),
+	).Label(label)
 	b.Children(func() {
-		ui.Icon(c, icons[name]).FontSize(15).TextColor(ink)
-		ui.Text(c, label).FontSize(12.5).TextColor(ink).SingleLine()
+		ui.Icon(icons[name]).Style(style.FontSize(15), style.TextColor(p.text))
+		ui.Text(label).Style(style.FontSize(12.5), style.TextColor(p.text), style.SingleLine(true))
 	})
 	return b
 }
 
 // accentButton is a pink button with an icon.
-func accentButton(c *ui.Context, p palette, key, name, label string) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Padding(9, 14).Radius(11).Label(label).Cursor(ui.CursorPointer).Gap(8).
-		Background(p.accent)
-	if b.Hovered() {
-		b.Background(p.accent2)
-	}
-	if b.Pressed() {
-		b.Background(p.accent)
-	}
+func accentButton(p palette, key, name, label string) ui.Element {
+	b := ui.ButtonBase().Key(key).Style(
+		style.Padding(9, 14), style.Radius(11), style.Cursor(style.CursorPointer), style.Gap(8),
+		style.Background(p.accent),
+		style.Hover(style.Background(p.accent2)),
+		style.Pressed(style.Background(p.accent)),
+	).Label(label)
 	b.Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icons[name]).FontSize(15).TextColor(p.onAccent)
-			ui.Text(c, label).FontSize(13).Bold().TextColor(p.onAccent).SingleLine()
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Icon(icons[name]).Style(style.FontSize(15), style.TextColor(p.onAccent))
+			ui.Text(label).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(p.onAccent), style.SingleLine(true))
 		})
 	})
 	return b
 }
 
 // chip is a filter chip.
-func chip(c *ui.Context, p palette, key, label string, on bool) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Padding(7, 12).Radius(999).Label(label).Cursor(ui.CursorPointer)
-	ink := p.muted
-	switch {
-	case on:
-		b.Background(p.accent).Border(1, p.accent)
-		ink = p.onAccent
-	case b.Hovered():
-		b.Background(p.hover).Border(1, p.border)
-		ink = p.text
-	default:
-		b.Border(1, p.border)
+func chip(p palette, key, label string, on bool) ui.Element {
+	attrs := []style.Attr{
+		style.Padding(7, 12), style.Radius(999), style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(p.hover)),
+		style.Pressed(style.Background(p.press)),
 	}
+	ink := p.muted
+	if on {
+		attrs = append(attrs, style.Background(p.accent), style.BorderWidth(1), style.BorderColor(p.accent))
+		ink = p.onAccent
+	} else {
+		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(p.border))
+	}
+	b := ui.ButtonBase().Key(key).Style(attrs...).Label(label)
 	b.Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(ink).SingleLine()
+		ui.Text(label).Style(style.FontSize(12), style.TextColor(ink), style.SingleLine(true))
 	})
 	return b
 }
 
 // colorChip is a chip with a color swatch, used to pick an accent.
-func colorChip(c *ui.Context, p palette, key, label string, swatch ui.Color, on bool) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Padding(7, 12).Radius(999).Label(label).Cursor(ui.CursorPointer)
-	ink := p.muted
-	switch {
-	case on:
-		b.Background(p.accent).Border(1, p.accent)
-		ink = p.onAccent
-	case b.Hovered():
-		b.Background(p.hover).Border(1, p.border)
-		ink = p.text
-	default:
-		b.Border(1, p.border)
+func colorChip(p palette, key, label string, swatch style.Color, on bool) ui.Element {
+	attrs := []style.Attr{
+		style.Padding(7, 12), style.Radius(999), style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(p.hover)),
+		style.Pressed(style.Background(p.press)),
 	}
+	ink := p.muted
+	if on {
+		attrs = append(attrs, style.Background(p.accent), style.BorderWidth(1), style.BorderColor(p.accent))
+		ink = p.onAccent
+	} else {
+		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(p.border))
+	}
+	b := ui.ButtonBase().Key(key).Style(attrs...).Label(label)
 	b.Children(func() {
-		ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
-			dot(c, swatch, 11)
-			ui.Text(c, label).FontSize(12).TextColor(ink).SingleLine()
+		ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+			dot(swatch, 11)
+			ui.Text(label).Style(style.FontSize(12), style.TextColor(ink), style.SingleLine(true))
 		})
 	})
 	return b
 }
 
 // statCard is one number in the dashboard's summary.
-func statCard(c *ui.Context, p palette, label, value, note string, accent ui.Color) ui.Element {
-	return ui.Column(c).Grow(1).Basis(0).MinWidth(120).Padding(14, 16).Radius(14).
-		Background(p.surface).Border(1, p.border).Gap(4).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			dot(c, accent, 7)
-			ui.Text(c, label).FontSize(11).TextColor(p.muted).SingleLine()
+func statCard(p palette, label, value, note string, accent style.Color) ui.Element {
+	return ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(120), style.Padding(14, 16), style.Radius(14), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(4)).Children(func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			dot(accent, 7)
+			ui.Text(label).Style(style.FontSize(11), style.TextColor(p.muted), style.SingleLine(true))
 		})
-		ui.Text(c, value).FontSize(22).Bold().TextColor(p.text).SingleLine()
+		ui.Text(value).Style(style.FontSize(22), style.FontWeight(style.Bold), style.TextColor(p.text), style.SingleLine(true))
 		if note != "" {
-			ui.Text(c, note).FontSize(11).TextColor(p.faint).SingleLine()
+			ui.Text(note).Style(style.FontSize(11), style.TextColor(p.faint), style.SingleLine(true))
 		}
 	})
 }
 
 // sectionHeading is a title and an optional trailing element.
-func sectionHeading(c *ui.Context, p palette, title, note string) {
-	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-		ui.Text(c, title).FontSize(15).Bold().TextColor(p.text)
+func sectionHeading(p palette, title, note string) {
+	ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
+		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(p.text))
 		if note != "" {
-			ui.Text(c, note).FontSize(11.5).TextColor(p.faint)
+			ui.Text(note).Style(style.FontSize(11.5), style.TextColor(p.faint))
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 	})
 }
 
 // fieldRow is a label and a value in a detail panel.
-func fieldRow(c *ui.Context, p palette, label, value string) {
+func fieldRow(p palette, label, value string) {
 	if value == "" {
 		return
 	}
-	ui.Row(c).Gap(10).AlignItems(ui.Start).Children(func() {
-		ui.Text(c, label).FontSize(11.5).TextColor(p.faint).Width(92).Shrink(0)
-		ui.Text(c, value).FontSize(12).TextColor(p.text).Grow(1).Wrap()
+	ui.Row().Style(style.Gap(10), style.Align(style.Start)).Children(func() {
+		ui.Text(label).Style(style.FontSize(11.5), style.TextColor(p.faint), style.Width(92), style.NoShrink(true))
+		ui.Text(value).Style(style.FontSize(12), style.TextColor(p.text), style.Grow(1))
 	})
 }
 
 // emptyState is a quiet message in the middle of a page.
-func emptyState(c *ui.Context, p palette, icon, title, body string, action func()) {
-	ui.Column(c).Fill().Center().Gap(10).Padding(40).Children(func() {
-		ui.Box(c).Size(56, 56).Radius(18).Background(p.surface2).Center().Children(func() {
-			ui.Icon(c, icons[icon]).FontSize(24).TextColor(p.muted)
+func emptyState(p palette, icon, title, body string, action func()) {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(10), style.Padding(40)).Children(func() {
+		ui.Box().Style(style.Width(56), style.Height(56)).Style(style.Radius(18), style.Background(p.surface2), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Icon(icons[icon]).Style(style.FontSize(24), style.TextColor(p.muted))
 		})
-		ui.Text(c, title).FontSize(17).Bold().TextColor(p.text)
-		ui.Text(c, body).FontSize(12.5).TextColor(p.muted).MaxWidth(420).TextAlign(ui.Center).Wrap()
+		ui.Text(title).Style(style.FontSize(17), style.FontWeight(style.Bold), style.TextColor(p.text))
+		ui.Text(body).Style(style.FontSize(12.5), style.TextColor(p.muted), style.MaxWidth(420), style.TextAlign(style.Center))
 		if action != nil {
-			ui.Row(c).MarginY(6).Children(action)
+			ui.Row().Style(style.Margin(6, 0, 6, 0)).Children(action)
 		}
 	})
 }

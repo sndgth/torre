@@ -3,6 +3,7 @@
 package torrents
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -654,6 +655,51 @@ func (s *Session) Reader(ctx context.Context, index int) (io.ReadSeekCloser, int
 	return r, f.Length(), nil
 }
 
+// ReadFile reads a whole file, for small sidecars such as subtitles. It
+// refuses files larger than max before reading them.
+func (s *Session) ReadFile(ctx context.Context, index int, max int64) ([]byte, error) {
+	if s.t.Info() == nil {
+		return nil, errors.New("torrent metadata is not available yet")
+	}
+	if err := s.EnsureStorage(ctx); err != nil {
+		return nil, err
+	}
+	files := s.t.Files()
+	if index < 0 || index >= len(files) {
+		return nil, fmt.Errorf("file %d is not in the torrent", index)
+	}
+	f := files[index]
+	if f.Length() > max {
+		return nil, fmt.Errorf("%s is too large to read as a subtitle (%s)", f.Path(), bytesText(f.Length()))
+	}
+	r := f.NewReader()
+	r.SetContext(ctx)
+	r.SetReadahead(1 << 20)
+	defer r.Close()
+	var buf bytes.Buffer
+	if _, err := io.Copy(&buf, io.LimitReader(r, max+1)); err != nil {
+		return nil, err
+	}
+	if int64(buf.Len()) > max {
+		return nil, fmt.Errorf("%s is too large to read as a subtitle", f.Path())
+	}
+	return buf.Bytes(), nil
+}
+
+// bytesText formats a size for an error message.
+func bytesText(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
 // Status snapshots the session.
 func (s *Session) Status() Status {
 	s.mu.Lock()
@@ -796,26 +842,72 @@ func (s *Session) Err() string {
 	return s.err
 }
 
-// Remove stops the torrent and closes its storage.
-func (e *Engine) Remove(infoHash string, deleteData bool) error {
+// Remove stops the torrent and closes its storage. dir is the folder the
+// download was written to, as recorded when it started: a download from an
+// earlier run has no session left, so its folder has to come from the
+// caller. When the session is still running, its own folder wins.
+//
+// Removing a download that is not running returns no error, but deleteData
+// with no known folder does, so the UI can say the files were left alone.
+func (e *Engine) Remove(infoHash, dir string, deleteData bool) error {
 	e.mu.Lock()
 	s := e.sess[infoHash]
 	if s != nil {
 		delete(e.sess, infoHash)
 	}
 	e.mu.Unlock()
-	if s == nil {
+	if s != nil {
+		if s.Dir != "" {
+			dir = s.Dir
+		}
+		s.t.Drop()
+		s.mu.Lock()
+		store := s.store
+		s.store = nil
+		s.mu.Unlock()
+		if store != nil {
+			_ = store.Close()
+		}
+	} else if ih := metainfo.NewHashFromHex(infoHash); !ih.IsZero() {
+		// The client may still hold the torrent even when the app forgot
+		// its session, for instance after a failed add.
+		if t, ok := e.client.Torrent(ih); ok {
+			t.Drop()
+		}
+	}
+	if !deleteData {
 		return nil
 	}
-	dir := s.Dir
-	s.t.Drop()
-	if s.store != nil {
-		s.store.Close()
+	if dir == "" {
+		return errors.New("Torre does not know which folder this download used")
 	}
-	if deleteData && dir != "" {
-		if err := os.RemoveAll(dir); err != nil {
-			return err
-		}
+	return e.removeDir(dir)
+}
+
+// removeDir deletes one download's folder, refusing paths that are not a
+// torrent's own folder: the filesystem root, the download folder itself, and
+// its parents. The check matters because the path comes from the database.
+func (e *Engine) removeDir(dir string) error {
+	clean := filepath.Clean(dir)
+	base := filepath.Base(clean)
+	root := filepath.Clean(e.cfg.DownloadDir)
+	refuse := fmt.Errorf("refusing to delete %q", dir)
+	switch {
+	case !filepath.IsAbs(clean), base == ".", base == "..", base == string(filepath.Separator):
+		return refuse
+	case clean == root:
+		return refuse
+	}
+	if home, err := os.UserHomeDir(); err == nil && clean == filepath.Clean(home) {
+		return refuse
+	}
+	// The folder must not be an ancestor of the download folder, so a
+	// stale row can never wipe the folder's parent.
+	if root != "" && root != "." && strings.HasPrefix(root+string(filepath.Separator), clean+string(filepath.Separator)) {
+		return refuse
+	}
+	if err := os.RemoveAll(clean); err != nil {
+		return fmt.Errorf("deleting %s: %w", clean, err)
 	}
 	return nil
 }

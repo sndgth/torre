@@ -3,55 +3,66 @@ package main
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // streamPage lets the user open a torrent from an info hash or a magnet
 // link and play it without waiting for a scrape.
-func (a *app) streamPage(c *ui.Context, p palette) {
-	ui.Scroll(c).Grow(1).Children(func() {
-		ui.Column(c).Padding(24, 26, 30, 26).Gap(16).MaxWidth(780).Children(func() {
-			ui.Column(c).Gap(4).Children(func() {
-				ui.Text(c, "Stream from a link").FontSize(21).Bold().TextColor(p.text)
-				ui.Text(c, "Paste a magnet link or an info hash. Torre fetches its metadata and starts the video while it downloads.").
-					FontSize(12).TextColor(p.muted).Wrap()
+func (a *app) streamPage(p palette) {
+	c := ui.Current()
+	ui.ScrollView().Style(s.Grow(1)).Children(func() {
+		ui.Column().Style(s.Padding(24, 26, 30, 26), s.Gap(16), s.MaxWidth(780)).Children(func() {
+			ui.Column().Style(s.Gap(4)).Children(func() {
+				ui.Text("Stream from a link").Style(s.FontSize(21), s.FontWeight(s.Bold), s.TextColor(p.text))
+				ui.Text("Paste a magnet link or an info hash. Torre fetches its metadata and starts the video while it downloads.").
+					Style(s.FontSize(12), s.TextColor(p.muted))
 			})
 
-			ui.Column(c).Padding(18, 20).Radius(16).Background(p.surface).Border(1, p.border).Gap(14).Children(func() {
-				ui.Column(c).Gap(5).Children(func() {
-					ui.Text(c, "Info hash").FontSize(11).TextColor(p.muted)
-					ui.TextInput(c.Key("stream-hash"), &a.streamHash).Label("Info hash").Placeholder("40-character hex or 32-character base32")
+			ui.Column().Style(s.Padding(18, 20), s.Radius(16), s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(14)).Children(func() {
+				ui.Column().Style(s.Gap(5)).Children(func() {
+					ui.Text("Info hash").Style(s.FontSize(11), s.TextColor(p.muted))
+					hashSig := ui.NewSignal(a.streamHash)
+					ui.TextInput(hashSig).OnChange(func() { a.streamHash = hashSig.Peek() }).Placeholder("40-character hex or 32-character base32").Key("stream-hash").Label("Info hash")
 				})
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Grow(1).Height(1).Background(p.border)
-					ui.Text(c, "OR A MAGNET LINK").FontSize(9.5).Bold().LetterSpacing(1.2).TextColor(p.faint)
-					ui.Box(c).Grow(1).Height(1).Background(p.border)
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Box().Style(s.Grow(1), s.Height(1), s.Background(p.border))
+					ui.Text("OR A MAGNET LINK").Style(s.FontSize(9.5), s.FontWeight(s.Bold), s.LetterSpacing(1.2), s.TextColor(p.faint))
+					ui.Box().Style(s.Grow(1), s.Height(1), s.Background(p.border))
 				})
-				ui.Column(c).Gap(5).Children(func() {
-					ui.Text(c, "Magnet link").FontSize(11).TextColor(p.muted)
-					ui.TextArea(c.Key("stream-magnet"), &a.streamMagnet).Height(94).Label("Magnet link").Placeholder("magnet:?xt=urn:btih:…")
+				ui.Column().Style(s.Gap(5)).Children(func() {
+					ui.Text("Magnet link").Style(s.FontSize(11), s.TextColor(p.muted))
+					magnetSig := ui.NewSignal(a.streamMagnet)
+					ui.TextArea(magnetSig).OnChange(func() { a.streamMagnet = magnetSig.Peek() }).Placeholder("magnet:?xt=urn:btih:…").Key("stream-magnet").Style(s.Height(94)).Label("Magnet link")
 				})
 				if a.streamError != "" {
-					ui.Text(c, a.streamError).FontSize(10.5).TextColor(p.danger).Wrap()
+					ui.Text(a.streamError).Style(s.FontSize(10.5), s.TextColor(p.danger))
 				}
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-					if b := accentButton(c, p, "stream-start", "play", "Stream now"); b.Clicked() {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+					var b ui.Element
+					b = accentButton(p, "stream-start", "play", "Stream now")
+					b.OnClick(func() {
+						defer a.touch()
 						a.streamManual(a.streamHash, a.streamMagnet)
-					}
-					if b := textButton(c, p, "stream-download", "download", "Add and download"); b.Clicked() {
+					})
+					b = textButton(p, "stream-download", "download", "Add and download")
+					b.OnClick(func() {
+						defer a.touch()
 						a.downloadManual(a.streamHash, a.streamMagnet)
-					}
-					ui.Spacer(c)
-					if b := textButton(c, p, "stream-paste", "copy", "Paste from clipboard"); b.Clicked() {
-						a.pasteManualLink(c.ReadClipboard())
-					}
+					})
+					ui.Spacer()
+					b = textButton(p, "stream-paste", "copy", "Paste from clipboard")
+					b.OnClick(func() {
+						defer a.touch()
+						a.pasteManualLink(c.Clipboard().Text())
+					})
 				})
 			})
 
-			ui.Column(c).Padding(16, 18).Radius(14).Background(p.surface2).Border(1, p.border).Gap(8).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, icons["info"]).FontSize(14).TextColor(p.accent2)
-					ui.Text(c, "How it works").FontSize(12.5).Bold().TextColor(p.text)
+			ui.Column().Style(s.Padding(16, 18), s.Radius(14), s.Background(p.surface2), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(8)).Children(func() {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Icon(icons["info"]).Style(s.FontSize(14), s.TextColor(p.accent2))
+					ui.Text("How it works").Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.TextColor(p.text))
 				})
 				for _, line := range []string{
 					"A magnet link takes precedence when both fields are filled.",
@@ -59,9 +70,9 @@ func (a *app) streamPage(c *ui.Context, p palette) {
 					"The torrent is added to your library so you can resume it later.",
 					"Download keeps the whole release; streaming only keeps a window in RAM.",
 				} {
-					ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
-						dot(c, p.accent, 5)
-						ui.Text(c, line).FontSize(11).TextColor(p.muted).Grow(1).Wrap()
+					ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
+						dot(p.accent, 5)
+						ui.Text(line).Style(s.FontSize(11), s.TextColor(p.muted), s.Grow(1))
 					})
 				}
 			})

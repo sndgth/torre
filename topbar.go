@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -10,6 +11,7 @@ var sortOptions = []struct {
 	label string
 	value string
 }{
+	{"New to Torre", "new"},
 	{"Recently scraped", "recent"},
 	{"Recently uploaded", "uploaded"},
 	{"Most seeders", "seeders"},
@@ -27,75 +29,87 @@ func sortLabel(value string) string {
 }
 
 // topbar draws the page's title and actions.
-func (a *app) topbar(c *ui.Context, p palette, bar ui.TitleBar) {
+func (a *app) topbar(p palette, bar ui.TitleBar) {
+	c := ui.Current()
 	height := max(bar.Height, 62)
 	right := bar.Right + 16
 	if right < 18 {
 		right = 18
 	}
-	ui.Row(c).Height(height).Shrink(0).Padding(0, right, 0, 24).Gap(14).AlignItems(ui.Center).
-		Background(p.bg).BorderWidth(0, 0, 1, 0).BorderColor(p.border).DragWindow().Children(func() {
+	ui.Row().Style(style.Height(height), style.NoShrink(true), style.Padding(0, right, 0, 24), style.Gap(14), style.Align(style.Center), style.Background(p.bg), style.BorderColor(p.border), style.BorderWidth(0, 0, 1, 0)).DragWindow().Children(func() {
 		// Title.
-		if a.page == "player" {
-			if b := iconButton(c, p, "top-back", "arrow-left", "Back"); b.Clicked() {
-				a.goTo("dashboard")
-			}
-		}
-		ui.Column(c).Gap(1).MinWidth(0).Children(func() {
+		ui.Column().Style(style.Gap(1), style.MinWidth(0)).Children(func() {
 			title, subtitle := a.pageTitle()
-			ui.Text(c, title).FontSize(18).Bold().TextColor(p.text).SingleLine()
+			ui.Text(title).Style(style.FontSize(18), style.FontWeight(style.Bold), style.TextColor(p.text), style.SingleLine(true))
 			if subtitle != "" {
-				ui.Text(c, subtitle).FontSize(11).TextColor(p.faint).SingleLine()
+				ui.Text(subtitle).Style(style.FontSize(11), style.TextColor(p.faint), style.SingleLine(true))
 			}
 		})
-		ui.Spacer(c)
+		ui.Spacer()
+		var b ui.Element
 
 		switch a.page {
 		case "dashboard", "search", "watchlist":
-			w, _ := c.Size()
+			w := c.Size().Peek().Width
 			if w > 1120 {
-				search := ui.SearchField(c, &a.query).Width(230).Label("Search the library").Placeholder("Search titles, groups…")
-				if search.Changed() {
-					a.selectedIndex = -1
-					a.reload()
+				sf := ui.SearchField(a.querySig).Placeholder("Search titles, groups…")
+				sf.OnChange(func() {
+					a.query = a.querySig.Peek()
+					a.onSearchChanged()
+				})
+				sf.OnFocus(func(in bool) { a.searchFocused = in })
+				if a.searchFocused {
+					sf.AutoFocus()
 				}
+				sf.Style(style.Width(230)).Label("Search the library")
 			}
 			if w > 1280 && a.page != "search" {
-				label := sortLabel(a.sortBy)
-				if ui.Select(c, &label, optionLabelsOf()).Width(168).Label("Sort by").Changed() {
+				label := ui.NewSignal(sortLabel(a.sortBy))
+				ui.Select(label, optionLabelsOf()).OnChange(func() {
 					for _, o := range sortOptions {
-						if o.label == label {
+						if o.label == label.Peek() {
 							a.sortBy = o.value
 						}
 					}
 					a.reload()
-				}
+				}).Style(style.Width(168)).Label("Sort by")
 			}
 			if a.page != "watchlist" {
 				if a.scraping {
-					if b := textButton(c, p, "top-stop", "x", "Stop"); b.Clicked() {
+					b = textButton(p, "top-stop", "x", "Stop")
+					b.OnClick(func() {
+						defer a.touch()
 						a.stopScrape()
-					}
-				} else if b := accentButton(c, p, "top-scrape", "refresh", "Scrape now"); b.Clicked() {
-					a.startScrape()
+					})
+				} else {
+					b = accentButton(p, "top-scrape", "refresh", "Scrape now")
+					b.OnClick(func() { a.startScrape() })
 				}
 			}
-			if b := iconButton(c, p, "top-add", "plus", "Open a torrent link"); b.Clicked() {
+			b = iconButton(p, "top-add", "plus", "Open a torrent link")
+			b.OnClick(func() {
+				defer a.touch()
 				a.addOpen = true
 				a.addError = ""
-			}
+			})
 		case "downloads":
-			if b := textButton(c, p, "top-folder", "folder", "Download folder"); b.Clicked() {
+			b = textButton(p, "top-folder", "folder", "Download folder")
+			b.OnClick(func() {
+				defer a.touch()
 				_ = openPath(a.downloadDir)
-			}
-			if b := accentButton(c, p, "top-add", "plus", "Open torrent"); b.Clicked() {
+			})
+			b = accentButton(p, "top-add", "plus", "Open torrent")
+			b.OnClick(func() {
+				defer a.touch()
 				a.addOpen = true
 				a.addError = ""
-			}
+			})
 		case "settings":
-			if b := textButton(c, p, "top-data", "folder", "Data folder"); b.Clicked() {
+			b = textButton(p, "top-data", "folder", "Data folder")
+			b.OnClick(func() {
+				defer a.touch()
 				_ = openPath(a.dataDir)
-			}
+			})
 		}
 	})
 }

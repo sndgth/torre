@@ -9,8 +9,10 @@ in Go with [MyGo](https://mygo.run). It scrapes the uploaders you follow, keeps
 their releases in SQLite, and streams them with a full BitTorrent client and the
 system's video player. No browser, no account, no telemetry.
 
-See [CHANGELOG.md](CHANGELOG.md) for the release history, and the
-[releases page](https://github.com/sndgth/torre/releases) for installers.
+See [CHANGELOG.md](CHANGELOG.md) for the release history,
+[ROADMAP.md](ROADMAP.md) for the MyGo 1.0 feature audit and what comes next,
+and the [releases page](https://github.com/sndgth/torre/releases) for
+installers.
 
 ![Torre's dashboard](docs/screenshot.png)
 
@@ -35,6 +37,11 @@ See [CHANGELOG.md](CHANGELOG.md) for the release history, and the
 - **Streams anything by link.** The Stream page takes a magnet link or a raw
   info hash, in hex or base32, fetches its metadata from the swarm, adds it to
   the library, and plays the best video file without waiting for a scrape.
+- **Finds anything in the library while you type.** A full-text SQLite
+  index, prefix matching and relevance ranking search titles, series,
+  episodes, years, groups, qualities, codecs, uploaders and categories.
+  Typing is debounced and queried off the UI thread, so typing and deleting
+  stay smooth, and results load a page at a time as you scroll.
 - **Searches the site itself.** The Discover page queries The Pirate Bay
   directly, beyond the uploaders you follow, so old releases that no scrape
   ever indexed are still there to play, download or save. Results filter to
@@ -45,16 +52,24 @@ See [CHANGELOG.md](CHANGELOG.md) for the release history, and the
   bounded window of pieces in RAM and serves it over a loopback HTTP server
   with byte ranges. Pieces behind the playhead are evicted; a 20 GB release
   never has to land on disk. Download is the explicit path that keeps media.
-- **Newest uploads first.** The dashboard opens sorted by the upload time on
-  The Pirate Bay, newest to oldest. Scraping walks each uploader's pages in that
-  same order.
+- **New and newly scraped first.** The dashboard opens sorted by the upload
+  time on The Pirate Bay, newest to oldest. A release whose source gives no
+  upload date is ordered by when Torre first saw it instead of falling to the
+  bottom, so a fresh scrape stays visible. A **New** filter, a "Fresh from
+  the scrape" strip, NEW badges and a "New to Torre" order make the latest
+  discoveries easy to explore. Scraping walks each uploader's pages in upload
+  order; Torre scrapes once at startup when that is left on, and repeats it on
+  the interval set in Settings, from every 30 minutes to once a day.
 - **Plays in the app.** MyGo's native video element uses AVFoundation on macOS,
   Media Foundation on Windows and GStreamer on Linux. Remux is the default:
   the video is copied into HLS and only the audio is re-encoded, for consistent
   playback. Auto plays the original file on Linux and picks direct play, remux
   or conversion elsewhere. The stream URL can be copied into VLC. In full
   screen, the controls disappear three seconds after playback starts and come
-  back when the pointer moves or a key is pressed. Full screen playback also
+  back when the pointer moves or a key is pressed. The CC menu finds subtitle
+  files in the torrent, reads embedded tracks with FFprobe/FFmpeg, and imports
+  `.srt`, `.vtt`, `.ass`, `.ssa` and text `.sub` files; captions can be turned
+  off, delayed and resized, and `C` toggles them. Full screen playback also
   keeps the display and the computer from going to sleep until it stops or the
   window leaves full screen.
 - **Shows the whole swarm.** The Downloads page has progress, download and
@@ -62,7 +77,8 @@ See [CHANGELOG.md](CHANGELOG.md) for the release history, and the
   live peer table.
 - **Feels like a desktop app.** A dark, rounded native interface with a
   sidebar, an always-visible release panel, keyboard shortcuts, full-screen
-  video, a watchlist, continue watching and configurable folders. Settings can
+  video, a watchlist, continue watching and configurable folders. Closing the
+  player returns to the page playback started from. Settings can
   keep it dark or follow the system appearance, with nine accent colors from
   hot pink to graphite.
 
@@ -138,6 +154,9 @@ The files land in `build/linux-amd64/`:
 # Install for the current user, from the archive
 sh build/linux-amd64/install.sh
 
+# Or build and install in one step (the installed copy survives deleting build/)
+scripts/install-local.sh
+
 # Or run it in place
 ./build/linux-amd64/torre
 ```
@@ -158,9 +177,11 @@ runs the unit tests; the opt-in live tests are described under
    sites, feeds or magnet pages in **Sources**.
 4. In **Downloads**, watch peers and pieces, pause or resume, open the folder, or
    remove the download and optionally its files.
-5. Press **⌘/Ctrl R** to scrape again, or let Torre do it at launch and every
-   twenty minutes. The default list order is **Recently uploaded**; choose
-   **Recently scraped** in the top bar if you want the newest index entries.
+5. Press **⌘/Ctrl R** to scrape again, or let Torre scrape once at launch. The
+   startup scrape can be turned off and a repeat schedule (every 30 minutes up
+   to once a day) set in **Settings → Scraping**. The default list order is
+   **Recently uploaded**; choose **Recently scraped** in the top bar if you
+   want the newest index entries.
 6. Open **Discover** (**⌘/Ctrl 8**) to search The Pirate Bay itself. Type a
    title, pick a category and an order, then play, download, add to the
    watchlist, or right-click → **Add to library**. Only what you use is saved,
@@ -285,8 +306,12 @@ for signing and notarization.
 - Streaming uses RAM, not the media folder. The default stream cache is 512 MB
   and is configurable in Settings; downloads are the only path that writes
   media to disk.
-- Subtitles are not rendered by the in-app player yet; use VLC with the copied
-  stream URL when you need them.
+- Subtitle files in the torrent and text tracks embedded in the video can be
+  shown in the player. The track list comes from FFprobe, or from FFmpeg's
+  own input report when FFprobe is not installed. Extracting an embedded track
+  demuxes the whole video, so on a torrent it ends only after the rest of the
+  file has arrived; it runs in the background and can take a while. Bitmap
+  subtitles such as PGS or VobSub are images and cannot be shown as text.
 - HEVC and AV1 playback depend on the system's decoders and FFmpeg. Auto mode
   converts them to H.264 when FFmpeg is available.
 - The stream server listens only on `127.0.0.1`, on a random port, for the

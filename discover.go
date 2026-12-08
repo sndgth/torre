@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/torre/app/internal/media"
@@ -57,25 +58,25 @@ func discoverSortLabels() []string {
 
 // discoverPage searches the site itself, so releases no scrape has indexed
 // can be played or saved.
-func (a *app) discoverPage(c *ui.Context, p palette) {
+func (a *app) discoverPage(p palette) {
 	if a.discoverSearched == "" {
-		a.discoverHome(c, p)
+		a.discoverHome(p)
 		return
 	}
-	ui.Scroll(c).Grow(1).Children(func() {
-		ui.Column(c).Padding(18, 26, 30, 26).Gap(12).Children(func() {
-			ui.Column(c).Width(780).MaxWidthPercent(100).AlignSelf(ui.Center).Gap(10).Children(func() {
-				a.discoverSearchBar(c, p)
-				a.discoverFilters(c, p)
+	ui.ScrollView().Style(style.Grow(1)).Children(func() {
+		ui.Column().Style(style.Padding(18, 26, 30, 26), style.Gap(12)).Children(func() {
+			ui.Column().Style(style.Width(780), style.MaxWidth(style.Percent(100)), style.AlignSelf(style.Center), style.Gap(10)).Children(func() {
+				a.discoverSearchBar(p)
+				a.discoverFilters(p)
 			})
-			a.discoverStatus(c, p)
+			a.discoverStatus(p)
 			if len(a.torrents) > 0 {
-				a.discoverList(c, p)
-				a.discoverPager(c, p)
-				ui.Text(c, "Results come straight from the site. Play, Download or the heart adds a release to your library.").
-					FontSize(10.5).TextColor(p.faint).Wrap()
+				a.discoverList(p)
+				a.discoverPager(p)
+				ui.Text("Results come straight from the site. Play, Download or the heart adds a release to your library.").
+					Style(style.FontSize(10.5), style.TextColor(p.faint))
 			} else if !a.discoverLoading && a.discoverErr == "" {
-				emptyState(c, p, "search", "No torrents found",
+				emptyState(p, "search", "No torrents found",
 					fmt.Sprintf("Nothing on the site matches %q. Try fewer words, another spelling, or all categories.", a.discoverSearched), nil)
 			}
 		})
@@ -84,45 +85,50 @@ func (a *app) discoverPage(c *ui.Context, p palette) {
 
 // discoverHome is the search page before the first search: a wordmark and
 // one large search field in the middle of the page, as a search engine has.
-func (a *app) discoverHome(c *ui.Context, p palette) {
-	ui.Column(c).Grow(1).Center().Padding(28, 26, 68, 26).Children(func() {
-		ui.Column(c).Width(780).MaxWidthPercent(100).Gap(18).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Gap(14).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(58, 58).Radius(18).Gradient(p.accent, p.accent2, 135).Center().Children(func() {
-					ui.Icon(c, icons["globe"]).FontSize(28).TextColor(p.onAccent)
+func (a *app) discoverHome(p palette) {
+	ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(28, 26, 68, 26)).Children(func() {
+		ui.Column().Style(style.Width(780), style.MaxWidth(style.Percent(100)), style.Gap(18), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Gap(14), style.Align(style.Center)).Children(func() {
+				ui.Box().Style(style.Width(58), style.Height(58)).Style(style.Radius(18), ui.GradientFill(ui.LinearGradient{From: p.accent, To: p.accent2, Angle: 135}), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Icon(icons["globe"]).Style(style.FontSize(28), style.TextColor(p.onAccent))
 				})
-				ui.Column(c).Gap(1).Children(func() {
-					ui.Text(c, "TORRE").FontSize(34).Bold().LetterSpacing(4).TextColor(p.text)
-					ui.Text(c, "DISCOVER THE PIRATE BAY").FontSize(10).Bold().LetterSpacing(2.2).TextColor(p.accent2)
+				ui.Column().Style(style.Gap(1)).Children(func() {
+					ui.Text("TORRE").Style(style.FontSize(34), style.FontWeight(style.Bold), style.LetterSpacing(4), style.TextColor(p.text))
+					ui.Text("DISCOVER THE PIRATE BAY").Style(style.FontSize(10), style.FontWeight(style.Bold), style.LetterSpacing(2.2), style.TextColor(p.accent2))
 				})
 			})
-			ui.Text(c, "Search every uploader, and every year, not only the sources you follow.").
-				FontSize(13).TextColor(p.muted).MaxWidth(560).TextAlign(ui.Center).Wrap()
-			a.discoverSearchBar(c, p)
+			ui.Text("Search every uploader, and every year, not only the sources you follow.").
+				Style(style.FontSize(13), style.TextColor(p.muted), style.MaxWidth(560), style.TextAlign(style.Center))
+			a.discoverSearchBar(p)
 			if a.discoverErr != "" {
-				discoverError(c, p, a.discoverErr)
+				discoverError(p, a.discoverErr)
 			}
-			ui.Row(c).Gap(6).Wrap().Justify(ui.Center).Children(func() {
-				a.discoverCategoryChips(c, p)
+			ui.Row().Style(style.Gap(6), style.Wrap(true), style.Justify(style.Center)).Children(func() {
+				a.discoverCategoryChips(p)
 			})
-			ui.Column(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Try one of these").FontSize(10.5).TextColor(p.faint)
-				ui.Row(c).Gap(6).Wrap().Justify(ui.Center).Children(func() {
+			ui.Column().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text("Try one of these").Style(style.FontSize(10.5), style.TextColor(p.faint))
+				ui.Row().Style(style.Gap(6), style.Wrap(true), style.Justify(style.Center)).Children(func() {
 					for _, q := range []string{"The Matrix", "Blade Runner 2049", "The Wire S01", "4K REMUX", "Studio Ghibli"} {
 						q := q
-						if b := chip(c, p, "discover-try-"+q, q, false); b.Clicked() {
+						b := chip(p, "discover-try-"+q, q, false)
+						b.OnClick(func() {
+							defer a.touch()
 							a.discoverQuery = q
+							a.discoverQuerySig.Set(q)
 							a.startDiscoverSearch(1)
-						}
+						})
 					}
 				})
 			})
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				if b := textButton(c, p, "discover-site", "external", "Open The Pirate Bay"); b.Clicked() {
+			ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+				b := textButton(p, "discover-site", "external", "Open The Pirate Bay")
+				b.OnClick(func() {
+					defer a.touch()
 					openExternal(a.discoverBaseURL())
-				}
-				ui.Text(c, "Results stay out of your library until you use them.").
-					FontSize(10.5).TextColor(p.faint)
+				})
+				ui.Text("Results stay out of your library until you use them.").
+					Style(style.FontSize(10.5), style.TextColor(p.faint))
 			})
 		})
 	})
@@ -130,146 +136,148 @@ func (a *app) discoverHome(c *ui.Context, p palette) {
 
 // discoverSearchBar is the page's own search field and button, not the top
 // bar's.
-func (a *app) discoverSearchBar(c *ui.Context, p palette) {
-	ui.Row(c).WidthPercent(100).Height(58).Padding(5, 5, 5, 7).Radius(18).
-		Background(p.surface).Border(1, p.border).Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.28)).
-		Gap(6).AlignItems(ui.Center).Children(func() {
-		field := ui.SearchField(c.Key("discover-query"), &a.discoverQuery).
-			Grow(1).Height(46).FontSize(16).Background(ui.Transparent).Border(0, ui.Transparent).
-			Label("Search The Pirate Bay").Placeholder("Search for a film, show, group or year…")
-		if field.Submitted() {
+func (a *app) discoverSearchBar(p palette) {
+	ui.Row().Style(style.Width(style.Percent(100)), style.Height(58), style.Padding(5, 5, 5, 7), style.Radius(18), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Shadow(style.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: style.RGBA(0, 0, 0, 0.28)}), style.Gap(6), style.Align(style.Center)).Children(func() {
+		field := ui.SearchField(a.discoverQuerySig).
+			Placeholder("Search for a film, show, group or year…")
+		field.OnChange(func() { a.discoverQuery = a.discoverQuerySig.Peek() })
+		field.OnSubmit(func() {
+			a.discoverQuery = a.discoverQuerySig.Peek()
 			a.startDiscoverSearch(1)
-		}
-		if b := discoverSearchButton(c, p, "discover-search"); b.Clicked() {
+		})
+		field.Label("Search The Pirate Bay").Key("discover-query").Style(style.Grow(1), style.Height(46), style.FontSize(16), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent))
+		b := discoverSearchButton(p, "discover-search")
+		b.OnClick(func() {
+			defer a.touch()
 			a.startDiscoverSearch(1)
-		}
+		})
 	})
 }
 
 // discoverSearchButton is the large accent button beside the page's field.
-func discoverSearchButton(c *ui.Context, p palette, key string) ui.Element {
-	b := ui.ButtonBase(c.Key(key)).Height(46).Padding(0, 20).Radius(13).Gap(8).
-		Label("Search").Cursor(ui.CursorPointer).Background(p.accent)
-	if b.Hovered() {
-		b.Background(p.accent2)
-	}
-	if b.Pressed() {
-		b.Background(p.accent)
-	}
+func discoverSearchButton(p palette, key string) ui.Element {
+	b := ui.ButtonBase().Key(key).Style(style.Height(46), style.Padding(0, 20), style.Radius(13), style.Gap(8), style.Cursor(style.CursorPointer), style.Background(p.accent), style.Hover(style.Background(p.accent2)), style.Pressed(style.Background(p.accent))).Label("Search")
 	b.Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icons["search"]).FontSize(16).TextColor(p.onAccent)
-			ui.Text(c, "Search").FontSize(13).Bold().TextColor(p.onAccent).SingleLine()
+		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Icon(icons["search"]).Style(style.FontSize(16), style.TextColor(p.onAccent))
+			ui.Text("Search").Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(p.onAccent), style.SingleLine(true))
 		})
 	})
 	return b
 }
 
 // discoverError explains a search that did not start or did not finish.
-func discoverError(c *ui.Context, p palette, message string) {
-	ui.Row(c).Gap(8).AlignItems(ui.Center).MaxWidth(560).Children(func() {
-		ui.Icon(c, icons["alert"]).FontSize(14).TextColor(p.danger)
-		ui.Text(c, message).FontSize(11.5).TextColor(p.danger).Grow(1).Wrap()
+func discoverError(p palette, message string) {
+	ui.Row().Style(style.Gap(8), style.Align(style.Center), style.MaxWidth(560)).Children(func() {
+		ui.Icon(icons["alert"]).Style(style.FontSize(14), style.TextColor(p.danger))
+		ui.Text(message).Style(style.FontSize(11.5), style.TextColor(p.danger), style.Grow(1))
 	})
 }
 
 // discoverCategoryChips draws the category filter, shared by the search page
 // and the results page.
-func (a *app) discoverCategoryChips(c *ui.Context, p palette) {
+func (a *app) discoverCategoryChips(p palette) {
 	for _, category := range discoverCategories {
 		category := category
 		on := a.discoverCategory == category.value
-		if b := chip(c, p, "discover-cat-"+category.label, category.label, on); b.Clicked() && !on {
-			a.discoverCategory = category.value
-			if strings.TrimSpace(a.discoverQuery) != "" {
-				a.startDiscoverSearch(1)
-			}
+		b := chip(p, "discover-cat-"+category.label, category.label, on)
+		if !on {
+			b.OnClick(func() {
+				defer a.touch()
+				a.discoverCategory = category.value
+				if strings.TrimSpace(a.discoverQuery) != "" {
+					a.startDiscoverSearch(1)
+				}
+			})
 		}
 	}
 }
 
 // discoverFilters draws the category chips and the sort choice.
-func (a *app) discoverFilters(c *ui.Context, p palette) {
-	ui.Row(c).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-		a.discoverCategoryChips(c, p)
-		ui.Spacer(c)
-		label := discoverSortLabel(a.discoverSort)
-		if ui.Select(c, &label, discoverSortLabels()).Width(168).Label("Sort results").Changed() {
+func (a *app) discoverFilters(p palette) {
+	ui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+		a.discoverCategoryChips(p)
+		ui.Spacer()
+		label := ui.NewSignal(discoverSortLabel(a.discoverSort))
+		ui.Select(label, discoverSortLabels()).Style(style.Width(168)).Label("Sort results").OnChange(func() {
 			for _, s := range discoverSorts {
-				if s.label == label && a.discoverSort != s.value {
+				if s.label == label.Peek() && a.discoverSort != s.value {
 					a.discoverSort = s.value
 					if strings.TrimSpace(a.discoverQuery) != "" {
 						a.startDiscoverSearch(1)
 					}
 				}
 			}
-		}
+		})
 	})
 }
 
 // discoverStatus reports the search's state above the results.
-func (a *app) discoverStatus(c *ui.Context, p palette) {
-	ui.Row(c).Gap(9).AlignItems(ui.Center).Children(func() {
+func (a *app) discoverStatus(p palette) {
+	ui.Row().Style(style.Gap(9), style.Align(style.Center)).Children(func() {
 		if a.discoverLoading {
-			ui.Spinner(c).FontSize(13).TextColor(p.accent)
-			ui.Textf(c, "Searching the site for %q…", a.discoverSearched).FontSize(11.5).TextColor(p.muted).Grow(1)
+			ui.Spinner().Style(style.FontSize(13), style.TextColor(p.accent))
+			ui.Textf("Searching the site for %q…", a.discoverSearched).Style(style.FontSize(11.5), style.TextColor(p.muted), style.Grow(1))
 			return
 		}
 		if a.discoverErr != "" {
-			ui.Icon(c, icons["alert"]).FontSize(14).TextColor(p.danger)
-			ui.Text(c, a.discoverErr).FontSize(11.5).TextColor(p.danger).Grow(1).Wrap()
+			ui.Icon(icons["alert"]).Style(style.FontSize(14), style.TextColor(p.danger))
+			ui.Text(a.discoverErr).Style(style.FontSize(11.5), style.TextColor(p.danger), style.Grow(1))
 			return
 		}
 		if a.discoverSearched == "" {
-			ui.Spacer(c)
+			ui.Spacer()
 			return
 		}
-		ui.Textf(c, "%s for %q", count(len(a.torrents)), a.discoverSearched).
-			FontSize(11.5).TextColor(p.muted).Grow(1)
+		ui.Textf("%s for %q", count(len(a.torrents)), a.discoverSearched).
+			Style(style.FontSize(11.5), style.TextColor(p.muted), style.Grow(1))
 		if a.discoverTotal > 0 {
-			ui.Textf(c, "about %s on the site · page %d", count(a.discoverTotal), a.discoverPageNum).
-				FontSize(10.5).TextColor(p.faint)
+			ui.Textf("about %s on the site · page %d", count(a.discoverTotal), a.discoverPageNum).
+				Style(style.FontSize(10.5), style.TextColor(p.faint))
 		} else {
-			ui.Textf(c, "page %d", a.discoverPageNum).FontSize(10.5).TextColor(p.faint)
+			ui.Textf("page %d", a.discoverPageNum).Style(style.FontSize(10.5), style.TextColor(p.faint))
 		}
 	})
 }
 
 // discoverList draws the results in the library's table.
-func (a *app) discoverList(c *ui.Context, p palette) {
-	box := ui.Column(c).Radius(14).Background(p.surface).Border(1, p.border).Clip()
+func (a *app) discoverList(p palette) {
+	box := ui.Column().Style(style.Radius(14), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Overflow(style.Clip))
 	box.Children(func() {
-		ui.Row(c).Height(34).Padding(0, 14).Gap(12).AlignItems(ui.Center).
-			Background(p.surface2).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
-			ui.Text(c, "RELEASE").FontSize(9.5).Bold().LetterSpacing(1).TextColor(p.faint).Grow(1)
+		ui.Row().Style(style.Height(34), style.Padding(0, 14), style.Gap(12), style.Align(style.Center), style.Background(p.surface2), style.BorderColor(p.border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text("RELEASE").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Grow(1))
 			if a.rowWidth > 1180 {
-				ui.Text(c, "TYPE").FontSize(9.5).Bold().LetterSpacing(1).TextColor(p.faint).Width(64)
-				ui.Text(c, "SIZE").FontSize(9.5).Bold().LetterSpacing(1).TextColor(p.faint).Width(76).TextAlign(ui.End)
-				ui.Text(c, "HEALTH").FontSize(9.5).Bold().LetterSpacing(1).TextColor(p.faint).Width(90).TextAlign(ui.End)
-				ui.Text(c, "UPLOADED").FontSize(9.5).Bold().LetterSpacing(1).TextColor(p.faint).Width(68).TextAlign(ui.End)
-				ui.Box(c).Width(96)
+				ui.Text("TYPE").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(64))
+				ui.Text("SIZE").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(76), style.TextAlign(style.End))
+				ui.Text("HEALTH").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(90), style.TextAlign(style.End))
+				ui.Text("UPLOADED").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(68), style.TextAlign(style.End))
+				ui.Box().Style(style.Width(96))
 			}
 		})
-		a.list.Key = func(i int) any { return a.torrents[i].InfoHash }
-		a.list.Label = func(i int) string { return a.torrents[i].Title }
-		ui.List(c, &a.list, len(a.torrents), func(i int) { a.torrentRow(c, p, i) }).Grow(1)
+		ui.List(a.torrents, func(t store.Torrent) string { return t.InfoHash }, func(t store.Torrent, r ui.ListRow) {
+			a.torrentRow(p, t)
+		}).Style(style.Grow(1))
 	})
 }
 
 // discoverPager moves between the site's result pages.
-func (a *app) discoverPager(c *ui.Context, p palette) {
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Textf(c, "Page %d", a.discoverPageNum).FontSize(11).TextColor(p.muted)
-		ui.Spacer(c)
+func (a *app) discoverPager(p palette) {
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		ui.Textf("Page %d", a.discoverPageNum).Style(style.FontSize(11), style.TextColor(p.muted))
+		ui.Spacer()
 		if a.discoverPageNum > 1 {
-			if b := textButton(c, p, "discover-prev", "arrow-left", "Previous"); b.Clicked() {
+			b := textButton(p, "discover-prev", "arrow-left", "Previous")
+			b.OnClick(func() {
+				defer a.touch()
 				a.startDiscoverSearch(a.discoverPageNum - 1)
-			}
+			})
 		}
 		if a.discoverHasNext {
-			if b := textButton(c, p, "discover-next", "chevron-right", "Next page"); b.Clicked() {
+			b := textButton(p, "discover-next", "chevron-right", "Next page")
+			b.OnClick(func() {
+				defer a.touch()
 				a.startDiscoverSearch(a.discoverPageNum + 1)
-			}
+			})
 		}
 	})
 }
