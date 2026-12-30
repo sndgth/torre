@@ -11,13 +11,16 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/anacrolix/torrent"
+	"github.com/anacrolix/torrent/merkle"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
+	"golang.org/x/time/rate"
 
 	"github.com/torre/app/internal/media"
 )
@@ -46,7 +49,7 @@ type Config struct {
 type Engine struct {
 	cfg    Config
 	client *torrent.Client
-	mu     sync.Mutex
+	mu     sync.Mutex // guards cfg, sess and closed
 	sess   map[string]*Session
 	closed bool
 }
@@ -59,10 +62,15 @@ type Session struct {
 	InfoHash      string
 	Name          string
 	Dir           string
-	Mode          string // "stream" or "download"
+	Mode          string // "stream" or "download"; paused is tracked separately
 	AddedAt       time.Time
 	memory        bool // streaming uses the bounded RAM cache
 	storageOpened bool
+	paused        bool
+
+	// openMu serializes opening storage and promoting a stream to a
+	// download. It is acquired before mu when both are needed.
+	openMu sync.Mutex
 
 	mu        sync.Mutex
 	file      int
@@ -131,6 +139,9 @@ type Peer struct {
 
 // New starts the client.
 func New(ctx context.Context, cfg Config) (*Engine, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if cfg.DownloadDir == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -156,7 +167,18 @@ func New(ctx context.Context, cfg Config) (*Engine, error) {
 	cc.ListenPort = cfg.ListenPort
 	cc.EstablishedConnsPerTorrent = cfg.MaxConnections
 	cc.HalfOpenConnsPerTorrent = max(4, cfg.MaxConnections/4)
-	cc.Seed = cfg.Seed
+	// Always let the library seed: Seed is applied per session below so
+	// toggling it in Settings takes effect without restarting the client.
+	cc.Seed = true
+	cc.DropDuplicatePeerIds = true
+	cc.PieceHashersPerTorrent = max(2, min(runtime.NumCPU(), 4))
+	// Give an outstanding block request time to be answered before another
+	// peer may steal it. Without this, large swarms cancel and re-request
+	// blocks so often that throughput suffers.
+	cc.StealRequestGrace = time.Second
+	// Connect a bit faster at startup so metadata and first pieces arrive
+	// sooner, while still avoiding a burst of simultaneous dials.
+	cc.DialRateLimiter = rate.NewLimiter(25, 25)
 	cc.NoDefaultPortForwarding = true
 	cc.HTTPUserAgent = "Torre/0.1"
 	cc.DisableWebtorrent = true
@@ -187,7 +209,9 @@ func (e *Engine) Close() {
 	e.sess = map[string]*Session{}
 	e.mu.Unlock()
 	for _, s := range sessions {
-		s.t.Drop()
+		if t := s.torrent(); t != nil {
+			t.Drop()
+		}
 		s.mu.Lock()
 		store := s.store
 		s.store = nil
@@ -200,7 +224,25 @@ func (e *Engine) Close() {
 }
 
 // Config returns the engine's configuration.
-func (e *Engine) Config() Config { return e.cfg }
+func (e *Engine) Config() Config {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.cfg
+}
+
+// downloadDir returns the folder new sessions write to.
+func (e *Engine) downloadDir() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.cfg.DownloadDir
+}
+
+// seedEnabled reports whether completed downloads may be seeded.
+func (e *Engine) seedEnabled() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.cfg.Seed
+}
 
 // SetStreamCacheBytes changes the RAM window used by new streaming
 // sessions. Existing streams keep the cap they started with.
@@ -208,26 +250,74 @@ func (e *Engine) SetStreamCacheBytes(n int64) {
 	if n <= 0 {
 		n = 512 << 20
 	}
+	e.mu.Lock()
 	e.cfg.StreamCacheBytes = n
+	e.mu.Unlock()
 }
 
 // SetSeed turns seeding on or off for the client's torrents.
 func (e *Engine) SetSeed(on bool) {
-	e.cfg.Seed = on
 	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.cfg.Seed = on
+	sessions := make([]*Session, 0, len(e.sess))
 	for _, s := range e.sess {
-		if on {
-			s.t.AllowDataUpload()
-		} else {
-			s.t.DisallowDataUpload()
-		}
+		sessions = append(sessions, s)
+	}
+	e.mu.Unlock()
+	for _, s := range sessions {
+		s.applyTransferPolicy()
 	}
 }
 
 // DirFor returns the directory a torrent's files are written to.
 func (e *Engine) DirFor(name, infoHash string) string {
-	return filepath.Join(e.cfg.DownloadDir, safeFolder(name, infoHash))
+	return dirFor(e.downloadDir(), name, infoHash)
+}
+
+func dirFor(base, name, infoHash string) string {
+	return filepath.Join(base, safeFolder(name, infoHash))
+}
+
+// torrent returns the current underlying torrent.
+func (s *Session) torrent() *torrent.Torrent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.t
+}
+
+// applyTransferPolicy applies the paused state, mode and seeding preference
+// to the session's torrent. Streams never upload; downloads upload only when
+// seeding is enabled.
+func (s *Session) applyTransferPolicy() {
+	s.mu.Lock()
+	paused := s.paused
+	mode := s.Mode
+	memory := s.memory
+	t := s.t
+	s.mu.Unlock()
+	if t == nil {
+		return
+	}
+	if paused {
+		t.DisallowDataDownload()
+	} else {
+		t.AllowDataDownload()
+	}
+	if !paused && mode == "download" && !memory && s.engine.seedEnabled() {
+		t.AllowDataUpload()
+	} else {
+		t.DisallowDataUpload()
+	}
+}
+
+// newFileStore makes the on-disk storage for one download folder.
+func newFileStore(dir string) storage.ClientImplCloser {
+	return storage.NewFileOpts(storage.NewFileClientOpts{
+		ClientBaseDir: dir,
+		TorrentDirMaker: func(baseDir string, info *metainfo.Info, ih metainfo.Hash) string {
+			return baseDir
+		},
+	})
 }
 
 // Get returns a session by info hash, if it is running.
@@ -258,21 +348,25 @@ func (e *Engine) Add(ctx context.Context, magnet, infoHash, name, mode string) (
 	}
 	if infoHash != "" {
 		if s := e.sess[infoHash]; s != nil {
-			s.mu.Lock()
-			paused := s.Mode == "paused"
-			if mode == "download" {
-				s.Mode = "download"
-			}
-			s.mu.Unlock()
-			if mode == "download" {
-				s.t.AllowDataDownload()
-			} else if paused {
-				s.Resume()
-			}
 			e.mu.Unlock()
+			if mode == "download" {
+				s.mu.Lock()
+				s.Mode = "download"
+				s.paused = false
+				s.mu.Unlock()
+				s.applyTransferPolicy()
+			} else {
+				s.mu.Lock()
+				paused := s.paused
+				s.mu.Unlock()
+				if paused {
+					s.Resume()
+				}
+			}
 			return s, nil
 		}
 	}
+	cfg := e.cfg
 	e.mu.Unlock()
 
 	if magnet == "" {
@@ -289,24 +383,24 @@ func (e *Engine) Add(ctx context.Context, magnet, infoHash, name, mode string) (
 	if name == "" {
 		name = spec.DisplayName
 	}
+	return e.addSpec(spec, infoHash, name, mode, cfg)
+}
+
+// addSpec adds a prepared torrent spec and starts its session.
+func (e *Engine) addSpec(spec *torrent.TorrentSpec, infoHash, name, mode string, cfg Config) (*Session, error) {
 	var (
 		dir    string
 		st     storage.ClientImplCloser
 		memory bool
 	)
 	if mode == "download" {
-		dir = e.DirFor(name, infoHash)
+		dir = dirFor(cfg.DownloadDir, name, infoHash)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
 		}
-		st = storage.NewFileOpts(storage.NewFileClientOpts{
-			ClientBaseDir: dir,
-			TorrentDirMaker: func(baseDir string, info *metainfo.Info, ih metainfo.Hash) string {
-				return baseDir
-			},
-		})
+		st = newFileStore(dir)
 	} else {
-		mem := newMemoryStorage(e.cfg.StreamCacheBytes)
+		mem := newMemoryStorage(cfg.StreamCacheBytes)
 		st = mem
 		memory = true
 	}
@@ -320,8 +414,7 @@ func (e *Engine) Add(ctx context.Context, magnet, infoHash, name, mode string) (
 		st.Close()
 		return nil, err
 	}
-	_ = isNew
-	if memory {
+	if isNew && memory {
 		st.(*memoryStorage).setTorrent(t)
 	}
 	s := &Session{
@@ -336,11 +429,64 @@ func (e *Engine) Add(ctx context.Context, magnet, infoHash, name, mode string) (
 		memory:   memory,
 		file:     -1,
 	}
-	if mode == "download" {
-		t.AllowDataUpload()
-	} else {
-		t.DisallowDataUpload()
+
+	// Another goroutine may have added the same torrent meanwhile.
+	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		if isNew {
+			t.Drop()
+		}
+		st.Close()
+		return nil, errors.New("torrent client is closed")
 	}
+	if other := e.sess[infoHash]; other != nil {
+		e.mu.Unlock()
+		if isNew {
+			t.Drop()
+		}
+		st.Close()
+		return other, nil
+	}
+	e.mu.Unlock()
+
+	if !isNew {
+		// The client still had this torrent without a session (for example
+		// after a failed add). Replace it so this session's storage is used.
+		t.Drop()
+		spec2 := *spec
+		spec2.Storage = st
+		spec2.DeferStorageOpen = true
+		t, _, err = e.client.AddTorrentSpec(&spec2)
+		if err != nil {
+			st.Close()
+			return nil, err
+		}
+		if memory {
+			st.(*memoryStorage).setTorrent(t)
+		}
+		s.mu.Lock()
+		s.t = t
+		s.mu.Unlock()
+		e.mu.Lock()
+		if e.closed {
+			e.mu.Unlock()
+			t.Drop()
+			st.Close()
+			return nil, errors.New("torrent client is closed")
+		}
+		if other := e.sess[infoHash]; other != nil {
+			e.mu.Unlock()
+			t.Drop()
+			st.Close()
+			return other, nil
+		}
+		e.sess[infoHash] = s
+		e.mu.Unlock()
+		s.applyTransferPolicy()
+		return s, nil
+	}
+
 	e.mu.Lock()
 	if e.closed {
 		e.mu.Unlock()
@@ -348,30 +494,30 @@ func (e *Engine) Add(ctx context.Context, magnet, infoHash, name, mode string) (
 		st.Close()
 		return nil, errors.New("torrent client is closed")
 	}
-	// Another goroutine may have added the same torrent meanwhile.
 	if other := e.sess[infoHash]; other != nil {
 		e.mu.Unlock()
-		if isNew {
-			t.Drop()
-			st.Close()
-		}
+		t.Drop()
+		st.Close()
 		return other, nil
 	}
 	e.sess[infoHash] = s
 	e.mu.Unlock()
+	s.applyTransferPolicy()
 	return s, nil
 }
 
 // WaitInfo waits until the torrent has its metadata, or the context ends,
 // or the metadata timeout passes.
 func (s *Session) WaitInfo(ctx context.Context) error {
-	if s.t.Info() != nil {
+	t := s.torrent()
+	if t.Info() != nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, s.engine.cfg.MetadataTimeout)
+	cfg := s.engine.Config()
+	ctx, cancel := context.WithTimeout(ctx, cfg.MetadataTimeout)
 	defer cancel()
 	select {
-	case <-s.t.GotInfo():
+	case <-t.GotInfo():
 		return nil
 	case <-ctx.Done():
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -383,14 +529,15 @@ func (s *Session) WaitInfo(ctx context.Context) error {
 
 // Files returns the torrent's files.
 func (s *Session) Files() []File {
-	if s.t.Info() == nil {
+	t := s.torrent()
+	if t.Info() == nil {
 		return nil
 	}
 	s.mu.Lock()
 	selectedFile := s.file
 	opened := s.storageOpened
 	s.mu.Unlock()
-	files := s.t.Files()
+	files := t.Files()
 	out := make([]File, 0, len(files))
 	for i, f := range files {
 		prio := f.Priority()
@@ -412,31 +559,36 @@ func (s *Session) Files() []File {
 
 // ChooseFile sets the file played and gives it priority.
 func (s *Session) ChooseFile(index int) error {
-	if s.t.Info() == nil {
+	t := s.torrent()
+	if t.Info() == nil {
 		return errors.New("torrent metadata is not available yet")
 	}
-	files := s.t.Files()
+	files := t.Files()
 	if index < 0 || index >= len(files) {
 		return fmt.Errorf("file %d is not in the torrent", index)
 	}
+	s.mu.Lock()
+	stream := s.Mode == "stream"
+	s.file = index
+	s.mu.Unlock()
 	for i, f := range files {
-		if i != index && s.Mode == "stream" {
+		if i == index {
+			f.SetPriority(torrent.PiecePriorityNormal)
+		} else if stream {
 			f.SetPriority(torrent.PiecePriorityNone)
 		}
 	}
-	s.mu.Lock()
-	s.file = index
-	s.mu.Unlock()
 	return nil
 }
 
 // BestFile picks the file to play, from the file the user played last or
 // the best video.
 func (s *Session) BestFile(preferred int) int {
-	if s.t.Info() == nil {
+	t := s.torrent()
+	if t.Info() == nil {
 		return -1
 	}
-	files := s.t.Files()
+	files := t.Files()
 	if preferred >= 0 && preferred < len(files) && media.IsVideo(files[preferred].Path()) {
 		return preferred
 	}
@@ -450,16 +602,24 @@ func (s *Session) BestFile(preferred int) int {
 
 // EnsureStorage opens the session's storage once its info is available.
 func (s *Session) EnsureStorage(ctx context.Context) error {
+	s.openMu.Lock()
+	defer s.openMu.Unlock()
+	return s.ensureStorageLocked(ctx)
+}
+
+// ensureStorageLocked opens storage; the caller holds openMu.
+func (s *Session) ensureStorageLocked(ctx context.Context) error {
 	s.mu.Lock()
 	opened := s.storageOpened
+	t := s.t
 	s.mu.Unlock()
 	if opened {
 		return nil
 	}
-	if s.t.Info() == nil {
+	if t == nil || t.Info() == nil {
 		return errors.New("torrent metadata is not available yet")
 	}
-	if err := s.t.OpenStorage(ctx, nil); err != nil {
+	if err := t.OpenStorage(ctx, nil); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -502,16 +662,17 @@ func (s *Session) ClearStreamCache() {
 // configured media folder, then downloads every file. The caller starts the
 // download after this returns.
 func (s *Session) PromoteToDownload(ctx context.Context) error {
+	s.openMu.Lock()
+	defer s.openMu.Unlock()
+
 	s.mu.Lock()
 	if !s.memory {
-		s.mu.Unlock()
-		if err := s.EnsureStorage(ctx); err != nil {
-			return err
-		}
-		s.mu.Lock()
 		s.Mode = "download"
 		s.mu.Unlock()
-		s.t.AllowDataDownload()
+		if err := s.ensureStorageLocked(ctx); err != nil {
+			return err
+		}
+		s.applyTransferPolicy()
 		return nil
 	}
 	opened := s.storageOpened
@@ -521,14 +682,10 @@ func (s *Session) PromoteToDownload(ctx context.Context) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	fileStore := storage.NewFileOpts(storage.NewFileClientOpts{
-		ClientBaseDir: dir,
-		TorrentDirMaker: func(baseDir string, info *metainfo.Info, ih metainfo.Hash) string {
-			return baseDir
-		},
-	})
+	fileStore := newFileStore(dir)
 	if !opened {
-		if err := s.t.OpenStorage(ctx, fileStore); err != nil {
+		t := s.torrent()
+		if err := t.OpenStorage(ctx, fileStore); err != nil {
 			fileStore.Close()
 			return fmt.Errorf("opening download storage: %w", err)
 		}
@@ -543,14 +700,14 @@ func (s *Session) PromoteToDownload(ctx context.Context) error {
 		if old != nil {
 			old.Close()
 		}
-		s.t.AllowDataDownload()
-		s.t.AllowDataUpload()
+		s.applyTransferPolicy()
 		return nil
 	}
 
 	// The stream already opened its storage, and a torrent's storage cannot
 	// be swapped. Re-add the same metainfo on the file storage instead.
-	mi := s.t.Metainfo()
+	oldTorrent := s.torrent()
+	mi := oldTorrent.Metainfo()
 	spec, err := torrent.TorrentSpecFromMetaInfoErr(&mi)
 	if err != nil {
 		fileStore.Close()
@@ -558,13 +715,12 @@ func (s *Session) PromoteToDownload(ctx context.Context) error {
 	}
 	spec.Storage = fileStore
 	spec.DeferStorageOpen = true
-	// The generated metainfo can carry a piece-layer map without the roots
-	// the client expects. The v1 piece hashes are enough for reading and
-	// downloading, so let the new torrent use those.
-	spec.PieceLayers = nil
+	if info := oldTorrent.Info(); info != nil {
+		spec.PieceLayers = validPieceLayers(info, spec.PieceLayers)
+	}
+	spec.PeerAddrs = appendPeerAddrs(spec.PeerAddrs, oldTorrent)
 	s.mu.Lock()
 	oldStore := s.store
-	oldTorrent := s.t
 	s.mu.Unlock()
 	oldTorrent.Drop()
 	if oldStore != nil {
@@ -578,10 +734,12 @@ func (s *Session) PromoteToDownload(ctx context.Context) error {
 	select {
 	case <-nt.GotInfo():
 	case <-ctx.Done():
+		nt.Drop()
 		fileStore.Close()
 		return ctx.Err()
 	}
 	if err := nt.OpenStorage(ctx, nil); err != nil {
+		nt.Drop()
 		fileStore.Close()
 		return fmt.Errorf("opening download storage: %w", err)
 	}
@@ -593,40 +751,106 @@ func (s *Session) PromoteToDownload(ctx context.Context) error {
 	s.memory = false
 	s.storageOpened = true
 	s.mu.Unlock()
-	nt.AllowDataDownload()
-	nt.AllowDataUpload()
+	s.applyTransferPolicy()
 	return nil
+}
+
+// validPieceLayers keeps the v2 piece layers the new torrent can verify.
+// The metainfo generated by the client can carry an empty map for v1
+// torrents, or entries without matching file roots; passing those to
+// AddTorrentSpec makes it reject the torrent. Dropping invalid entries is
+// safe: hybrid torrents still have their v1 hashes, and v2-only torrents
+// fetch missing layers from peers (BEP 52).
+func validPieceLayers(info *metainfo.Info, layers map[string]string) map[string]string {
+	if !info.HasV2() || len(layers) == 0 {
+		return nil
+	}
+	out := make(map[string]string)
+	for _, fi := range info.UpvertedFiles() {
+		if !fi.PiecesRoot.Ok || fi.Length <= info.PieceLength {
+			continue
+		}
+		key := string(fi.PiecesRoot.Value[:])
+		layer, ok := layers[key]
+		if !ok || len(layer)%32 != 0 {
+			continue
+		}
+		hashes, err := merkle.CompactLayerToSliceHashes(layer)
+		if err != nil {
+			continue
+		}
+		want := (fi.Length + info.PieceLength - 1) / info.PieceLength
+		if int64(len(hashes)) != want {
+			continue
+		}
+		if merkle.RootWithPadHash(hashes, metainfo.HashForPiecePad(info.PieceLength)) != fi.PiecesRoot.Value {
+			continue
+		}
+		out[key] = layer
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// appendPeerAddrs carries the current peers over to a re-added torrent so a
+// promoted stream does not have to discover its swarm again.
+func appendPeerAddrs(addrs []string, t *torrent.Torrent) []string {
+	seen := make(map[string]struct{}, len(addrs))
+	for _, addr := range addrs {
+		seen[addr] = struct{}{}
+	}
+	for _, pc := range t.PeerConns() {
+		if pc.RemoteAddr == nil {
+			continue
+		}
+		addr := pc.RemoteAddr.String()
+		if _, ok := seen[addr]; ok {
+			continue
+		}
+		seen[addr] = struct{}{}
+		addrs = append(addrs, addr)
+	}
+	return addrs
 }
 
 // DownloadAll marks every file for download.
 func (s *Session) DownloadAll() {
 	s.mu.Lock()
 	s.Mode = "download"
+	s.paused = false
 	s.mu.Unlock()
-	s.t.AllowDataUpload()
-	if s.t.Info() != nil {
-		s.t.DownloadAll()
+	t := s.torrent()
+	if t.Info() != nil {
+		t.DownloadAll()
 	}
+	s.applyTransferPolicy()
 }
 
 // FilePath returns the path on disk of a file.
 func (s *Session) FilePath(index int) string {
-	if s.t.Info() == nil {
+	t := s.torrent()
+	if t.Info() == nil {
 		return ""
 	}
-	files := s.t.Files()
+	files := t.Files()
 	if index < 0 || index >= len(files) {
 		return ""
 	}
-	return filepath.Join(s.Dir, filepath.FromSlash(files[index].Path()))
+	s.mu.Lock()
+	dir := s.Dir
+	s.mu.Unlock()
+	return filepath.Join(dir, filepath.FromSlash(files[index].Path()))
 }
 
 // Length returns the length of a file.
 func (s *Session) Length(index int) int64 {
-	if s.t.Info() == nil {
+	t := s.torrent()
+	if t.Info() == nil {
 		return 0
 	}
-	files := s.t.Files()
+	files := t.Files()
 	if index < 0 || index >= len(files) {
 		return 0
 	}
@@ -636,13 +860,14 @@ func (s *Session) Length(index int) int64 {
 // Reader returns a reader of a file for an HTTP range request. The caller
 // closes it.
 func (s *Session) Reader(ctx context.Context, index int) (io.ReadSeekCloser, int64, error) {
-	if s.t.Info() == nil {
+	if t := s.torrent(); t.Info() == nil {
 		return nil, 0, errors.New("torrent metadata is not available yet")
 	}
 	if err := s.EnsureStorage(ctx); err != nil {
 		return nil, 0, err
 	}
-	files := s.t.Files()
+	t := s.torrent()
+	files := t.Files()
 	if index < 0 || index >= len(files) {
 		return nil, 0, fmt.Errorf("file %d is not in the torrent", index)
 	}
@@ -658,13 +883,14 @@ func (s *Session) Reader(ctx context.Context, index int) (io.ReadSeekCloser, int
 // ReadFile reads a whole file, for small sidecars such as subtitles. It
 // refuses files larger than max before reading them.
 func (s *Session) ReadFile(ctx context.Context, index int, max int64) ([]byte, error) {
-	if s.t.Info() == nil {
+	if t := s.torrent(); t.Info() == nil {
 		return nil, errors.New("torrent metadata is not available yet")
 	}
 	if err := s.EnsureStorage(ctx); err != nil {
 		return nil, err
 	}
-	files := s.t.Files()
+	t := s.torrent()
+	files := t.Files()
 	if index < 0 || index >= len(files) {
 		return nil, fmt.Errorf("file %d is not in the torrent", index)
 	}
@@ -702,11 +928,12 @@ func bytesText(n int64) string {
 
 // Status snapshots the session.
 func (s *Session) Status() Status {
-	s.mu.Lock()
-	sample := time.Now()
-	st := s.t.Stats()
+	t := s.torrent()
+	st := t.Stats()
 	read := st.BytesReadUsefulData.Int64()
 	written := st.BytesWrittenData.Int64()
+	s.mu.Lock()
+	sample := time.Now()
 	if !s.lastTime.IsZero() {
 		dt := sample.Sub(s.lastTime).Seconds()
 		if dt >= 0.4 {
@@ -719,26 +946,28 @@ func (s *Session) Status() Status {
 	}
 	file := s.file
 	mode := s.Mode
+	dir := s.Dir
 	errText := s.err
 	downRate, upRate := s.downRate, s.upRate
 	opened := s.storageOpened
 	memory := s.memory
+	paused := s.paused
 	s.mu.Unlock()
 	cacheBytes := int64(0)
 	if memory {
 		cacheBytes = s.CacheBytes()
 	}
 
-	info := s.t.Info()
-	length := s.t.Length()
+	info := t.Info()
+	length := t.Length()
 	var completed int64
 	if opened {
-		completed = s.t.BytesCompleted()
+		completed = t.BytesCompleted()
 	}
 	stat := Status{
 		InfoHash:        s.InfoHash,
 		Name:            s.Name,
-		Dir:             s.Dir,
+		Dir:             dir,
 		Mode:            mode,
 		File:            file,
 		Length:          length,
@@ -753,7 +982,7 @@ func (s *Session) Status() Status {
 		Error:           errText,
 		Done:            length > 0 && completed >= length,
 		MetadataPending: info == nil,
-		Paused:          mode == "paused",
+		Paused:          paused,
 		CacheBytes:      cacheBytes,
 		Memory:          memory,
 	}
@@ -764,17 +993,17 @@ func (s *Session) Status() Status {
 		stat.ETA = time.Duration(float64(length-completed)/downRate) * time.Second
 	}
 	if info != nil {
-		stat.Pieces = s.t.NumPieces()
+		stat.Pieces = t.NumPieces()
 		if opened {
 			stat.PiecesComplete = st.PiecesComplete
-			stat.Seeding = s.t.Seeding()
+			stat.Seeding = t.Seeding()
 		}
 		if files := s.Files(); len(files) > 0 {
 			stat.Files = files
 			if file >= 0 && file < len(files) {
 				stat.SelectedPath = files[file].Path
 			}
-			stat.TorrentName = s.t.Name()
+			stat.TorrentName = t.Name()
 		}
 	}
 	return stat
@@ -782,11 +1011,13 @@ func (s *Session) Status() Status {
 
 // Peers lists the connected peers.
 func (s *Session) Peers() []Peer {
-	if s.t.Info() == nil {
+	t := s.torrent()
+	if t.Info() == nil {
 		return nil
 	}
-	conns := s.t.PeerConns()
+	conns := t.PeerConns()
 	out := make([]Peer, 0, len(conns))
+	n := t.NumPieces()
 	for _, pc := range conns {
 		ps := pc.Stats()
 		p := Peer{
@@ -800,7 +1031,7 @@ func (s *Session) Peers() []Peer {
 		if v := pc.PeerClientName.Load(); v != nil {
 			p.Client, _ = v.(string)
 		}
-		if n := s.t.NumPieces(); n > 0 {
+		if n > 0 {
 			p.Progress = float64(ps.RemotePieceCount) / float64(n)
 		}
 		out = append(out, p)
@@ -819,20 +1050,22 @@ func (s *Session) SetError(err error) {
 	s.mu.Unlock()
 }
 
-// Pause stops data transfer without removing the torrent.
+// Pause stops data transfer without removing the torrent. The session keeps
+// its stream/download mode so Resume restores the same behavior.
 func (s *Session) Pause() {
-	s.t.DisallowDataDownload()
 	s.mu.Lock()
-	s.Mode = "paused"
+	s.paused = true
 	s.mu.Unlock()
+	s.applyTransferPolicy()
 }
 
-// Resume starts data transfer again.
+// Resume starts data transfer again in the mode the session had before the
+// pause.
 func (s *Session) Resume() {
-	s.t.AllowDataDownload()
 	s.mu.Lock()
-	s.Mode = "download"
+	s.paused = false
 	s.mu.Unlock()
+	s.applyTransferPolicy()
 }
 
 // Err is the session's error, if any.
@@ -857,14 +1090,17 @@ func (e *Engine) Remove(infoHash, dir string, deleteData bool) error {
 	}
 	e.mu.Unlock()
 	if s != nil {
+		s.mu.Lock()
 		if s.Dir != "" {
 			dir = s.Dir
 		}
-		s.t.Drop()
-		s.mu.Lock()
 		store := s.store
 		s.store = nil
+		t := s.t
 		s.mu.Unlock()
+		if t != nil {
+			t.Drop()
+		}
 		if store != nil {
 			_ = store.Close()
 		}
@@ -890,7 +1126,7 @@ func (e *Engine) Remove(infoHash, dir string, deleteData bool) error {
 func (e *Engine) removeDir(dir string) error {
 	clean := filepath.Clean(dir)
 	base := filepath.Base(clean)
-	root := filepath.Clean(e.cfg.DownloadDir)
+	root := filepath.Clean(e.downloadDir())
 	refuse := fmt.Errorf("refusing to delete %q", dir)
 	switch {
 	case !filepath.IsAbs(clean), base == ".", base == "..", base == string(filepath.Separator):
@@ -963,6 +1199,8 @@ func (e *Engine) SetDownloadDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	e.mu.Lock()
 	e.cfg.DownloadDir = dir
+	e.mu.Unlock()
 	return nil
 }

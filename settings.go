@@ -16,10 +16,10 @@ import (
 func (a *app) settingsPage(p palette) {
 	ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 		ui.ScrollView().Style(s.Grow(1)).Children(func() {
-			ui.Column().Style(s.Padding(22, 26, 30, 26), s.Gap(14), s.MaxWidth(860)).Children(func() {
+			ui.Column().Style(s.Padding(20, 22, 28, 22), s.Gap(14), s.MaxWidth(860)).Children(func() {
 				ui.Row().Children(func() {
 					ui.Column().Style(s.Gap(2), s.Grow(1)).Children(func() {
-						ui.Text("Preferences").Style(s.FontSize(21), s.FontWeight(s.Bold), s.TextColor(p.text))
+						ui.Text("Preferences").Style(s.FontSize(18), s.FontWeight(s.Semibold), s.TextColor(p.text))
 						ui.Text("Appearance changes immediately; the rest apply when you press Save.").Style(s.FontSize(11.5), s.TextColor(p.muted))
 					})
 					b := accentButton(p, "settings-save-top", "check", "Save changes")
@@ -55,9 +55,9 @@ func (a *app) settingsPage(p palette) {
 }
 
 func settingsCard(p palette, title, subtitle string, fn func()) {
-	ui.Column().Style(s.Padding(16, 18), s.Radius(14), s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(12)).Children(func() {
+	ui.Column().Style(s.Padding(14, 16), s.Radius(10), s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(12)).Children(func() {
 		ui.Column().Style(s.Gap(2)).Children(func() {
-			ui.Text(title).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(p.text))
+			ui.Text(title).Style(s.FontSize(13.5), s.FontWeight(s.Semibold), s.TextColor(p.text))
 			if subtitle != "" {
 				ui.Text(subtitle).Style(s.FontSize(11), s.TextColor(p.muted))
 			}
@@ -203,7 +203,7 @@ func (a *app) scrapeSettings(p palette) {
 		ui.Divider()
 		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-				ui.Text("UPLOADERS & FEEDS").Style(s.FontSize(9.5), s.FontWeight(s.Bold), s.LetterSpacing(1.2), s.TextColor(p.faint))
+				ui.Text("Uploaders & feeds").Style(s.FontSize(11.5), s.FontWeight(s.Medium), s.TextColor(p.muted))
 				ui.Textf("%d sources · Pirate Bay mirrors, RSS and Atom feeds, magnet pages", len(a.sources)).Style(s.FontSize(10.5), s.TextColor(p.muted))
 			})
 			b := textButton(p, "settings-sources", "users", "Manage sources")

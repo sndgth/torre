@@ -170,6 +170,9 @@ func (s *Scraper) ScrapeUser(ctx context.Context, source Source, pages int, emit
 			continue
 		}
 		stats.Pages++
+		if err := ctx.Err(); err != nil {
+			return stats, err
+		}
 		if s.OnPage != nil {
 			s.OnPage(source, page, len(rows))
 		}
@@ -177,6 +180,9 @@ func (s *Scraper) ScrapeUser(ctx context.Context, source Source, pages int, emit
 			break
 		}
 		for _, t := range rows {
+			if err := ctx.Err(); err != nil {
+				return stats, err
+			}
 			key := t.InfoHash
 			if key == "" {
 				key = t.TPBID

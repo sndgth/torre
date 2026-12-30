@@ -368,7 +368,7 @@ func (a *app) setMuted(m bool) {
 func (a *app) playerTopBar(p palette) {
 	c := ui.Current()
 	bar := c.TitleBar().Get()
-	ui.Row().Style(style.Position(style.Absolute), style.Top(14), style.Left(16), style.Right(16+bar.Right), style.Height(54), style.Padding(0, 8), style.Gap(10), style.Align(style.Center), style.Radius(13), style.Background(style.RGBA(8, 8, 12, 0.72)), style.BorderWidth(1), style.BorderColor(style.RGBA(255, 255, 255, 0.08))).
+	ui.Row().Style(style.Position(style.Absolute), style.Top(14), style.Left(16), style.Right(16+bar.Right), style.Height(54), style.Padding(0, 8), style.Gap(10), style.Align(style.Center), style.Radius(10), style.Background(style.RGBA(27, 27, 27, 0.78)), style.BorderWidth(1), style.BorderColor(style.RGBA(255, 255, 255, 0.09))).
 		Children(func() {
 			var b ui.Element
 			b = darkIcon("player-back", "arrow-left", "Back")
@@ -377,7 +377,7 @@ func (a *app) playerTopBar(p palette) {
 				a.requestPlayerBack()
 			})
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
-				ui.Text(a.playTorrent.Title).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(style.Hex("#f4f4f7")), style.SingleLine(true))
+				ui.Text(a.playTorrent.Title).Style(style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(style.Hex("#ededed")), style.SingleLine(true))
 				meta := []string{}
 				if a.playStatus.Peers > 0 {
 					meta = append(meta, fmt.Sprintf("%d peers", a.playStatus.Peers))
@@ -393,7 +393,7 @@ func (a *app) playerTopBar(p palette) {
 				if a.playFile >= 0 && a.playFile < len(a.playFiles) {
 					meta = append(meta, a.playFiles[a.playFile].Path)
 				}
-				ui.Text(strings.Join(meta, " · ")).Style(style.FontSize(10), style.TextColor(style.Hex("#a8a8b4")), style.SingleLine(true))
+				ui.Text(strings.Join(meta, " · ")).Style(style.FontSize(10), style.TextColor(style.Hex("#a1a1a1")), style.SingleLine(true))
 			})
 			mode := "Direct"
 			switch a.playModeUsed {
@@ -435,15 +435,15 @@ func (a *app) playerControls(p palette, full bool) {
 	if full {
 		panel.OnPointerMove(func(x, y float32) { a.showPlayerChrome() })
 	}
-	panel.Style(style.Padding(10, 14), style.Radius(14), style.Background(style.RGBA(8, 8, 12, 0.86)), style.BorderWidth(1), style.BorderColor(style.RGBA(255, 255, 255, 0.09)), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: 0, Color: style.RGBA(0, 0, 0, 0.35)}), style.Gap(6)).Children(func() {
+	panel.Style(style.Padding(10, 14), style.Radius(10), style.Background(style.RGBA(27, 27, 27, 0.88)), style.BorderWidth(1), style.BorderColor(style.RGBA(255, 255, 255, 0.09)), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Spread: 0, Color: style.RGBA(0, 0, 0, 0.30)}), style.Gap(6)).Children(func() {
 		ui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-			ui.Text(clock(pos)).Style(style.FontSize(10.5), style.TextColor(style.Hex("#b8b8c4")), style.FontFeatures("tnum"), style.Width(44), style.TextAlign(style.End))
+			ui.Text(clock(pos)).Style(style.FontSize(10.5), style.TextColor(style.Hex("#a1a1a1")), style.FontFeatures("tnum"), style.Width(44), style.TextAlign(style.End))
 			ui.Slider(a.seekSig, 0, sliderMax).OnChange(func() {
 				p := a.seekSig.Peek()
 				a.playerSeek = p
 				pl.Seek(time.Duration(p * float64(time.Second)))
 			}).Style(style.Grow(1)).Label("Position")
-			ui.Text(clock(pl.Duration().Seconds())).Style(style.FontSize(10.5), style.TextColor(style.Hex("#b8b8c4")), style.FontFeatures("tnum"), style.Width(44))
+			ui.Text(clock(pl.Duration().Seconds())).Style(style.FontSize(10.5), style.TextColor(style.Hex("#a1a1a1")), style.FontFeatures("tnum"), style.Width(44))
 		})
 		ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 			var b ui.Element
@@ -492,7 +492,7 @@ func (a *app) playerControls(p palette, full bool) {
 				stats = append(stats, fmt.Sprintf("%d seeders", a.playStatus.Seeders))
 			}
 			if len(stats) > 0 {
-				ui.Text(strings.Join(stats, " · ")).Style(style.FontSize(10), style.TextColor(style.Hex("#8f8f9d")), style.SingleLine(true))
+				ui.Text(strings.Join(stats, " · ")).Style(style.FontSize(10), style.TextColor(style.Hex("#7d7d7d")), style.SingleLine(true))
 			}
 			b = darkIcon("player-mode", "settings", "Playback mode")
 			b.OnClick(func() {
@@ -569,9 +569,9 @@ func volumeIcon(muted bool, v float64) string {
 
 // darkIcon is an icon button for the player's dark chrome.
 func darkIcon(key, name, label string) ui.Element {
-	b := ui.ButtonBase().Key(key).Style(style.Width(34), style.Height(34), style.Radius(9), style.Cursor(style.CursorPointer), style.Hover(style.Background(style.RGBA(255, 255, 255, 0.10))), style.Pressed(style.Background(style.RGBA(255, 255, 255, 0.16)))).Label(label).Tooltip(label)
+	b := ui.ButtonBase().Key(key).Style(style.Width(34), style.Height(34), style.Radius(8), style.Cursor(style.CursorPointer), style.Hover(style.Background(style.RGBA(255, 255, 255, 0.09))), style.Pressed(style.Background(style.RGBA(255, 255, 255, 0.16)))).Label(label).Tooltip(label)
 	b.Children(func() {
-		ui.Icon(icons[name]).Style(style.FontSize(17), style.TextColor(style.Hex("#f0f0f5")))
+		ui.Icon(icons[name]).Style(style.FontSize(16), style.TextColor(style.Hex("#ededed")))
 	})
 	return b
 }
@@ -672,10 +672,10 @@ func (a *app) stopPlayer() {
 // playerEmpty is the player before anything plays.
 func (a *app) playerEmpty(p palette) {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(32), style.Gap(14)).Children(func() {
-		ui.Box().Style(style.Width(74), style.Height(74)).Style(style.Radius(22), ui.GradientFill(ui.LinearGradient{From: p.accent, To: p.accent2, Angle: 135}), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			ui.Icon(icons["play"]).Style(style.FontSize(30), style.TextColor(p.onAccent))
+		ui.Box().Style(style.Width(56), style.Height(56)).Style(style.Radius(12), style.Background(p.accent), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Icon(icons["play"]).Style(style.FontSize(24), style.TextColor(p.onAccent))
 		})
-		ui.Text("Nothing playing").Style(style.FontSize(22), style.FontWeight(style.Bold), style.TextColor(p.text))
+		ui.Text("Nothing playing").Style(style.FontSize(20), style.FontWeight(style.Semibold), style.TextColor(p.text))
 		ui.Text("Pick a release from the dashboard, or resume one below. It plays while it downloads, and stays on disk if you keep it.").
 			Style(style.FontSize(12.5), style.TextColor(p.muted), style.MaxWidth(480), style.TextAlign(style.Center))
 		if len(a.continueWatching) > 0 {
@@ -733,10 +733,10 @@ func (a *app) playerLoadingView(p palette) {
 func (a *app) playerErrorView(p palette) {
 	c := ui.Current()
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(12), style.Padding(40)).Children(func() {
-		ui.Box().Style(style.Width(52), style.Height(52)).Style(style.Radius(16), style.Background(p.danger.Alpha(0.15)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			ui.Icon(icons["alert"]).Style(style.FontSize(24), style.TextColor(p.danger))
+		ui.Box().Style(style.Width(44), style.Height(44)).Style(style.Radius(10), style.Background(p.danger.Alpha(0.14)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Icon(icons["alert"]).Style(style.FontSize(20), style.TextColor(p.danger))
 		})
-		ui.Text("This stream would not play").Style(style.FontSize(19), style.FontWeight(style.Bold), style.TextColor(p.text))
+		ui.Text("This stream would not play").Style(style.FontSize(18), style.FontWeight(style.Semibold), style.TextColor(p.text))
 		ui.Text(a.playError).Style(style.FontSize(11.5), style.TextColor(p.muted), style.MaxWidth(600), style.TextAlign(style.Center))
 		ui.Text("The original file is often MKV or HEVC. Install FFmpeg and Torre remuxes or converts it automatically, or copy the stream URL into VLC.").
 			Style(style.FontSize(11), style.TextColor(p.faint), style.MaxWidth(580), style.TextAlign(style.Center))

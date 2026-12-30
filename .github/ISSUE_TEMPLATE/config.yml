@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://torresite.vercel.app/docs/
+    about: Install, first run, playback, subtitles, downloads and troubleshooting.
+  - name: Releases and downloads
+    url: https://github.com/sndgth/torre/releases/latest
+    about: Download the latest Linux, macOS and Windows builds.

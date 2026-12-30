@@ -19,8 +19,15 @@ type accentPreset struct {
 }
 
 // accentPresets are the colors the user can pick in Settings. The first one
-// is Torre's default hot pink.
+// is Torre's default: a restrained steel blue, the only color on a neutral
+// canvas.
 var accentPresets = []accentPreset{
+	{
+		id: "roam", label: "Roam",
+		dark:    [3]s.Color{s.Hex("#4a86c5"), s.Hex("#669bcf"), s.Hex("#7fa8c9")},
+		light:   [3]s.Color{s.Hex("#336f9f"), s.Hex("#4884b3"), s.Hex("#4e88a3")},
+		darkInk: s.Hex("#ffffff"), lightInk: s.Hex("#ffffff"),
+	},
 	{
 		id: "pink", label: "Hot pink",
 		dark:    [3]s.Color{s.Hex("#e6007e"), s.Hex("#ff4da6"), s.Hex("#22d3ee")},
@@ -77,7 +84,7 @@ var accentPresets = []accentPreset{
 	},
 }
 
-// accentPresetFor returns the named preset, or the default hot pink.
+// accentPresetFor returns the named preset, or the default Roam accent.
 func accentPresetFor(id string) accentPreset {
 	for _, preset := range accentPresets {
 		if preset.id == id {
@@ -100,30 +107,32 @@ func (preset accentPreset) swatch(dark bool) s.Color {
 	return preset.colors(dark)[0]
 }
 
-// palette is Torre's colors: a dark stage with the chosen accent, or its
-// light counterpart.
+// palette is Torre's colors: a neutral near-black canvas with hairline
+// borders and the chosen accent used sparingly, or its light counterpart.
 type palette struct {
 	dark bool
 
-	bg        s.Color
-	sidebar   s.Color
-	surface   s.Color
-	surface2  s.Color
-	raised    s.Color
-	border    s.Color
-	text      s.Color
-	muted     s.Color
-	faint     s.Color
-	accent    s.Color
-	accent2   s.Color
-	accent3   s.Color
-	onAccent  s.Color
-	success   s.Color
-	warning   s.Color
-	danger    s.Color
-	hover     s.Color
-	press     s.Color
-	selection s.Color
+	bg           s.Color
+	sidebar      s.Color
+	surface      s.Color
+	surface2     s.Color
+	raised       s.Color
+	border       s.Color
+	borderStrong s.Color
+	text         s.Color
+	muted        s.Color
+	faint        s.Color
+	accent       s.Color
+	accent2      s.Color
+	accent3      s.Color
+	onAccent     s.Color
+	success      s.Color
+	warning      s.Color
+	danger       s.Color
+	violet       s.Color
+	hover        s.Color
+	press        s.Color
+	selection    s.Color
 }
 
 func newPalette(dark bool, accentID string) palette {
@@ -131,49 +140,53 @@ func newPalette(dark bool, accentID string) palette {
 	colors := preset.colors(dark)
 	if dark {
 		return palette{
-			dark:      true,
-			bg:        s.Hex("#08080c"),
-			sidebar:   s.Hex("#0d0d13"),
-			surface:   s.Hex("#14141c"),
-			surface2:  s.Hex("#1b1b25"),
-			raised:    s.Hex("#20202c"),
-			border:    s.RGBA(255, 255, 255, 0.08),
-			text:      s.Hex("#f4f4f7"),
-			muted:     s.Hex("#9292a0"),
-			faint:     s.Hex("#5f5f6d"),
-			accent:    colors[0],
-			accent2:   colors[1],
-			accent3:   colors[2],
-			onAccent:  preset.darkInk,
-			success:   s.Hex("#45d483"),
-			warning:   s.Hex("#f5b544"),
-			danger:    s.Hex("#ff5c66"),
-			hover:     s.RGBA(255, 255, 255, 0.06),
-			press:     s.RGBA(255, 255, 255, 0.10),
-			selection: colors[0].Alpha(0.16),
+			dark:         true,
+			bg:           s.Hex("#1b1b1b"),
+			sidebar:      s.Hex("#1b1b1b"),
+			surface:      s.Hex("#222222"),
+			surface2:     s.Hex("#282828"),
+			raised:       s.Hex("#2e2e2e"),
+			border:       s.RGBA(255, 255, 255, 0.09),
+			borderStrong: s.RGBA(255, 255, 255, 0.18),
+			text:         s.Hex("#ededed"),
+			muted:        s.Hex("#a1a1a1"),
+			faint:        s.Hex("#6b6b6b"),
+			accent:       colors[0],
+			accent2:      colors[1],
+			accent3:      colors[2],
+			onAccent:     preset.darkInk,
+			success:      s.Hex("#5cc08c"),
+			warning:      s.Hex("#d9b061"),
+			danger:       s.Hex("#e06c75"),
+			violet:       s.Hex("#b195e8"),
+			hover:        s.RGBA(255, 255, 255, 0.055),
+			press:        s.RGBA(255, 255, 255, 0.09),
+			selection:    s.RGBA(255, 255, 255, 0.075),
 		}
 	}
 	return palette{
-		dark:      false,
-		bg:        s.Hex("#f4f4f7"),
-		sidebar:   s.Hex("#ffffff"),
-		surface:   s.Hex("#ffffff"),
-		surface2:  s.Hex("#f1f1f5"),
-		raised:    s.Hex("#ffffff"),
-		border:    s.RGBA(16, 16, 24, 0.09),
-		text:      s.Hex("#121218"),
-		muted:     s.Hex("#6c6c7a"),
-		faint:     s.Hex("#a0a0ac"),
-		accent:    colors[0],
-		accent2:   colors[1],
-		accent3:   colors[2],
-		onAccent:  preset.lightInk,
-		success:   s.Hex("#128a4a"),
-		warning:   s.Hex("#a16207"),
-		danger:    s.Hex("#d92d3a"),
-		hover:     s.RGBA(16, 16, 24, 0.05),
-		press:     s.RGBA(16, 16, 24, 0.09),
-		selection: colors[0].Alpha(0.10),
+		dark:         false,
+		bg:           s.Hex("#fcfcfc"),
+		sidebar:      s.Hex("#f7f7f7"),
+		surface:      s.Hex("#ffffff"),
+		surface2:     s.Hex("#f2f2f2"),
+		raised:       s.Hex("#ffffff"),
+		border:       s.RGBA(17, 17, 17, 0.09),
+		borderStrong: s.RGBA(17, 17, 17, 0.18),
+		text:         s.Hex("#111111"),
+		muted:        s.Hex("#6a6a6a"),
+		faint:        s.Hex("#9b9b9b"),
+		accent:       colors[0],
+		accent2:      colors[1],
+		accent3:      colors[2],
+		onAccent:     preset.lightInk,
+		success:      s.Hex("#2f8a5c"),
+		warning:      s.Hex("#9a6b1a"),
+		danger:       s.Hex("#c94a4a"),
+		violet:       s.Hex("#6e5bc9"),
+		hover:        s.RGBA(17, 17, 17, 0.045),
+		press:        s.RGBA(17, 17, 17, 0.08),
+		selection:    s.RGBA(17, 17, 17, 0.06),
 	}
 }
 
@@ -200,21 +213,21 @@ func (p palette) theme() *ui.Theme {
 	t.Danger = p.danger
 	t.Warning = p.warning
 	t.Success = p.success
-	t.Selection = p.accent.Alpha(0.28)
+	t.Selection = p.selection
 	t.Focus = p.accent
 	t.FocusRingWidth = 2
 	t.FocusRingOffset = 1
-	t.Radius = 10
+	t.Radius = 8
 	t.Spacing = 4
-	t.FontSize = 14
+	t.FontSize = 13
 	if p.dark {
-		t.Inverse = s.Hex("#f4f4f7")
-		t.InverseText = s.Hex("#121218")
+		t.Inverse = s.Hex("#ededed")
+		t.InverseText = s.Hex("#1b1b1b")
 	} else {
-		t.Inverse = s.Hex("#121218")
+		t.Inverse = s.Hex("#111111")
 		t.InverseText = s.Hex("#ffffff")
 	}
-	t.Scrollbar = p.muted.Alpha(0.45)
+	t.Scrollbar = p.muted.Alpha(0.4)
 	t.ScrollbarWidth = 8
 	return t
 }
@@ -224,11 +237,11 @@ func (p palette) theme() *ui.Theme {
 func appearanceBackground(appearance string) string {
 	switch appearance {
 	case "light":
-		return "#f4f4f7"
+		return "#fcfcfc"
 	case "dark":
-		return "#08080c"
+		return "#1b1b1b"
 	default:
-		return "light-dark(#f4f4f7, #08080c)"
+		return "light-dark(#fcfcfc, #1b1b1b)"
 	}
 }
 

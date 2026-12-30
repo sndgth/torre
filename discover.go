@@ -64,7 +64,7 @@ func (a *app) discoverPage(p palette) {
 		return
 	}
 	ui.ScrollView().Style(style.Grow(1)).Children(func() {
-		ui.Column().Style(style.Padding(18, 26, 30, 26), style.Gap(12)).Children(func() {
+		ui.Column().Style(style.Padding(18, 22, 28, 22), style.Gap(12)).Children(func() {
 			ui.Column().Style(style.Width(780), style.MaxWidth(style.Percent(100)), style.AlignSelf(style.Center), style.Gap(10)).Children(func() {
 				a.discoverSearchBar(p)
 				a.discoverFilters(p)
@@ -89,12 +89,12 @@ func (a *app) discoverHome(p palette) {
 	ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(28, 26, 68, 26)).Children(func() {
 		ui.Column().Style(style.Width(780), style.MaxWidth(style.Percent(100)), style.Gap(18), style.Align(style.Center)).Children(func() {
 			ui.Row().Style(style.Gap(14), style.Align(style.Center)).Children(func() {
-				ui.Box().Style(style.Width(58), style.Height(58)).Style(style.Radius(18), ui.GradientFill(ui.LinearGradient{From: p.accent, To: p.accent2, Angle: 135}), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-					ui.Icon(icons["globe"]).Style(style.FontSize(28), style.TextColor(p.onAccent))
+				ui.Box().Style(style.Width(48), style.Height(48)).Style(style.Radius(12), style.Background(p.accent), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Icon(icons["globe"]).Style(style.FontSize(23), style.TextColor(p.onAccent))
 				})
 				ui.Column().Style(style.Gap(1)).Children(func() {
-					ui.Text("TORRE").Style(style.FontSize(34), style.FontWeight(style.Bold), style.LetterSpacing(4), style.TextColor(p.text))
-					ui.Text("DISCOVER THE PIRATE BAY").Style(style.FontSize(10), style.FontWeight(style.Bold), style.LetterSpacing(2.2), style.TextColor(p.accent2))
+					ui.Text("Torre").Style(style.FontSize(28), style.FontWeight(style.Semibold), style.TextColor(p.text), style.LetterSpacing(0.2))
+					ui.Text("Discover The Pirate Bay").Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(p.muted))
 				})
 			})
 			ui.Text("Search every uploader, and every year, not only the sources you follow.").
@@ -137,7 +137,7 @@ func (a *app) discoverHome(p palette) {
 // discoverSearchBar is the page's own search field and button, not the top
 // bar's.
 func (a *app) discoverSearchBar(p palette) {
-	ui.Row().Style(style.Width(style.Percent(100)), style.Height(58), style.Padding(5, 5, 5, 7), style.Radius(18), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Shadow(style.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: style.RGBA(0, 0, 0, 0.28)}), style.Gap(6), style.Align(style.Center)).Children(func() {
+	ui.Row().Style(style.Width(style.Percent(100)), style.Height(54), style.Padding(4, 4, 4, 6), style.Radius(12), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(6), style.Align(style.Center)).Children(func() {
 		field := ui.SearchField(a.discoverQuerySig).
 			Placeholder("Search for a film, show, group or year…")
 		field.OnChange(func() { a.discoverQuery = a.discoverQuerySig.Peek() })
@@ -145,7 +145,7 @@ func (a *app) discoverSearchBar(p palette) {
 			a.discoverQuery = a.discoverQuerySig.Peek()
 			a.startDiscoverSearch(1)
 		})
-		field.Label("Search The Pirate Bay").Key("discover-query").Style(style.Grow(1), style.Height(46), style.FontSize(16), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent))
+		field.Label("Search The Pirate Bay").Key("discover-query").Style(style.Grow(1), style.Height(44), style.FontSize(15), style.Background(style.Transparent), style.BorderWidth(0), style.BorderColor(style.Transparent))
 		b := discoverSearchButton(p, "discover-search")
 		b.OnClick(func() {
 			defer a.touch()
@@ -156,11 +156,11 @@ func (a *app) discoverSearchBar(p palette) {
 
 // discoverSearchButton is the large accent button beside the page's field.
 func discoverSearchButton(p palette, key string) ui.Element {
-	b := ui.ButtonBase().Key(key).Style(style.Height(46), style.Padding(0, 20), style.Radius(13), style.Gap(8), style.Cursor(style.CursorPointer), style.Background(p.accent), style.Hover(style.Background(p.accent2)), style.Pressed(style.Background(p.accent))).Label("Search")
+	b := ui.ButtonBase().Key(key).Style(style.Height(44), style.Padding(0, 16), style.Radius(8), style.Gap(7), style.Cursor(style.CursorPointer), style.Background(p.accent), style.Hover(style.Background(p.accent2)), style.Pressed(style.Background(p.accent))).Label("Search")
 	b.Children(func() {
-		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Icon(icons["search"]).Style(style.FontSize(16), style.TextColor(p.onAccent))
-			ui.Text("Search").Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(p.onAccent), style.SingleLine(true))
+		ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+			ui.Icon(icons["search"]).Style(style.FontSize(15), style.TextColor(p.onAccent))
+			ui.Text("Search").Style(style.FontSize(12.5), style.FontWeight(style.Medium), style.TextColor(p.onAccent), style.SingleLine(true))
 		})
 	})
 	return b
@@ -242,15 +242,15 @@ func (a *app) discoverStatus(p palette) {
 
 // discoverList draws the results in the library's table.
 func (a *app) discoverList(p palette) {
-	box := ui.Column().Style(style.Radius(14), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Overflow(style.Clip))
+	box := ui.Column().Style(style.Radius(10), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Overflow(style.Clip))
 	box.Children(func() {
-		ui.Row().Style(style.Height(34), style.Padding(0, 14), style.Gap(12), style.Align(style.Center), style.Background(p.surface2), style.BorderColor(p.border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Text("RELEASE").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Grow(1))
+		ui.Row().Style(style.Height(32), style.Padding(0, 14), style.Gap(12), style.Align(style.Center), style.BorderColor(p.border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text("Release").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(p.muted), style.Grow(1))
 			if a.rowWidth > 1180 {
-				ui.Text("TYPE").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(64))
-				ui.Text("SIZE").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(76), style.TextAlign(style.End))
-				ui.Text("HEALTH").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(90), style.TextAlign(style.End))
-				ui.Text("UPLOADED").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(68), style.TextAlign(style.End))
+				ui.Text("Type").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(p.muted), style.Width(64))
+				ui.Text("Size").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(p.muted), style.Width(76), style.TextAlign(style.End))
+				ui.Text("Health").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(p.muted), style.Width(90), style.TextAlign(style.End))
+				ui.Text("Uploaded").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(p.muted), style.Width(68), style.TextAlign(style.End))
 				ui.Box().Style(style.Width(96))
 			}
 		})

@@ -21,9 +21,9 @@ func (a *app) detailPanel(p palette) {
 	}
 	t := a.torrents[a.selectedIndex]
 	files, _ := a.store.Files(context.Background(), t.InfoHash)
-	ui.Column().Style(style.Width(352), style.NoShrink(true), style.Height(style.Fill), style.Background(p.sidebar), style.BorderColor(p.border), style.BorderWidth(0, 0, 0, 1)).Children(func() {
+	ui.Column().Style(style.Width(340), style.NoShrink(true), style.Height(style.Fill), style.Background(p.sidebar), style.BorderColor(p.border), style.BorderWidth(0, 0, 0, 1)).Children(func() {
 		ui.ScrollView().Style(style.Grow(1)).Children(func() {
-			ui.Column().Style(style.Padding(20, 20, 26, 20), style.Gap(15)).Children(func() {
+			ui.Column().Style(style.Padding(18, 18, 24, 18), style.Gap(14)).Children(func() {
 				a.detailHeader(p, t)
 				a.detailActions(p, t)
 				a.detailAvailability(p, t)
@@ -39,12 +39,12 @@ func (a *app) detailHeader(p palette, t store.Torrent) {
 	kind := p.accent3
 	label := "SHOW"
 	if t.Kind == media.Movie {
-		kind = style.Hex("#a78bfa")
+		kind = p.violet
 		label = "MOVIE"
 	}
 	ui.Column().Style(style.Gap(7)).Children(func() {
 		ui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
-			pill(label, kind, kind.Alpha(0.16))
+			pill(label, kind, kind.Alpha(0.14))
 			if t.Quality != "" {
 				pill(t.Quality, p.text, p.surface2)
 			}
@@ -52,10 +52,10 @@ func (a *app) detailHeader(p palette, t store.Torrent) {
 				pill(t.Codec, p.muted, p.surface2)
 			}
 			if t.DownloadState == "done" {
-				pill("ON DISK", p.success, p.success.Alpha(0.15))
+				pill("ON DISK", p.success, p.success.Alpha(0.14))
 			}
 		})
-		ui.Text(t.Title).Style(style.FontSize(19), style.FontWeight(style.Bold), style.TextColor(p.text))
+		ui.Text(t.Title).Style(style.FontSize(18), style.FontWeight(style.Semibold), style.TextColor(p.text))
 		if sub := t.Info().Subtitle(); sub != "" {
 			ui.Text(sub).Style(style.FontSize(12), style.TextColor(p.muted))
 		}
@@ -124,10 +124,10 @@ func (a *app) detailActions(p palette, t store.Torrent) {
 
 func (a *app) detailAvailability(p palette, t store.Torrent) {
 	col := healthColor(p, t.Seeders)
-	ui.Column().Style(style.Padding(12, 14), style.Radius(12), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(8)).Children(func() {
+	ui.Column().Style(style.Padding(11, 13), style.Radius(10), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(8)).Children(func() {
 		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-			dot(col, 8)
-			ui.Text(availability(t.Seeders)).Style(style.FontSize(12), style.FontWeight(style.Bold), style.TextColor(col), style.Grow(1))
+			dot(col, 6)
+			ui.Text(availability(t.Seeders)).Style(style.FontSize(12), style.FontWeight(style.Medium), style.TextColor(col), style.Grow(1))
 			ui.Textf("%d/%d", t.Seeders, t.Leechers).Style(style.FontSize(11), style.TextColor(p.muted))
 		})
 		ui.Row().Style(style.Height(5), style.Radius(3), style.Background(p.surface2), style.Overflow(style.Clip)).Children(func() {
@@ -139,7 +139,7 @@ func (a *app) detailAvailability(p palette, t store.Torrent) {
 
 func (a *app) detailFields(p palette, t store.Torrent) {
 	ui.Column().Style(style.Gap(6)).Children(func() {
-		ui.Text("RELEASE").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1.2), style.TextColor(p.faint))
+		ui.Text("Release").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(p.muted))
 		fieldRow(p, "Source", t.Source)
 		fieldRow(p, "Audio", t.Audio)
 		fieldRow(p, "Group", t.Group)
@@ -158,7 +158,7 @@ func (a *app) detailFields(p palette, t store.Torrent) {
 func (a *app) detailFiles(p palette, t store.Torrent, files []store.File) {
 	ui.Column().Style(style.Gap(7)).Children(func() {
 		ui.Row().Style(style.Align(style.Center)).Children(func() {
-			ui.Text("FILES").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1.2), style.TextColor(p.faint), style.Grow(1))
+			ui.Text("Files").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(p.muted), style.Grow(1))
 			if len(files) == 0 {
 				b := textButton(p, "detail-files", "list", "Load")
 				b.OnClick(func() {
@@ -194,7 +194,7 @@ func (a *app) detailFiles(p palette, t store.Torrent, files []store.File) {
 func (a *app) detailMagnet(p palette, t store.Torrent) {
 	c := ui.Current()
 	ui.Column().Style(style.Gap(6)).Children(func() {
-		ui.Text("MAGNET").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1.2), style.TextColor(p.faint))
+		ui.Text("Magnet").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(p.muted))
 		ui.Text(truncate(t.Magnet, 90)).Style(style.FontSize(10), style.TextColor(p.muted))
 		ui.Row().Style(style.Gap(6)).Children(func() {
 			var b ui.Element

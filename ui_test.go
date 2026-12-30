@@ -3,10 +3,13 @@ package main
 import (
 	stdbytes "bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/gif"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -204,6 +207,47 @@ func scrollToLabel(t *testing.T, tt *ui.Tester, label string) {
 		tt.Frame()
 	}
 	t.Fatalf("%q was not brought into view: found=%v last=%+v", label, found, last)
+}
+
+func TestPageScrollSurvivesReload(t *testing.T) {
+	a, s := testApp(t)
+	now := time.Now()
+	var rows []scraper.Torrent
+	for i := 0; i < 40; i++ {
+		hash := fmt.Sprintf("%040d", 5000+i)
+		rows = append(rows, scraper.Torrent{
+			InfoHash: hash, Name: fmt.Sprintf("Filler Release %02d 1080p WEBRip x265-GRP", i),
+			Magnet: "magnet:?xt=urn:btih:" + hash, Category: "Video > HD - TV shows",
+			Uploader: "jajaja", Size: 100_000_000, Seeders: 5, Leechers: 2,
+			UploadedAt: now, ScrapedAt: now,
+		})
+	}
+	if _, err := s.SavePage(context.Background(), "jajaja", rows); err != nil {
+		t.Fatal(err)
+	}
+	a.page = "dashboard"
+	a.reload()
+	tt := ui.NewTester(a.view, 1380, 880)
+	tt.SetDark(true)
+	for i := 0; i < 6; i++ {
+		tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 100)
+	}
+	const label = "Filler Release 10 1080p WEBRip x265-GRP"
+	before, ok := tt.Find(label)
+	if !ok {
+		t.Fatalf("%q not found after scrolling", label)
+	}
+	// Reloading the library, as adding or removing a watchlist entry does,
+	// leaves the page where it was.
+	a.reload()
+	tt.Frame()
+	after, ok := tt.Find(label)
+	if !ok {
+		t.Fatalf("%q not found after the reload", label)
+	}
+	if after != before {
+		t.Fatalf("%q moved from %+v to %+v", label, before, after)
+	}
 }
 
 func TestAppearanceAppliesImmediately(t *testing.T) {
@@ -422,7 +466,7 @@ func TestRenderDiscoverHome(t *testing.T) {
 	a.selectedHash = ""
 	tt := ui.NewTester(a.view, 1380, 880)
 	tt.SetDark(true)
-	for _, want := range []string{"DISCOVER THE PIRATE BAY", "Search every uploader", "All categories", "The Matrix", "Open The Pirate Bay"} {
+	for _, want := range []string{"Discover The Pirate Bay", "Search every uploader", "All categories", "The Matrix", "Open The Pirate Bay"} {
 		if !tt.HasText(want) {
 			t.Fatalf("discover search page is missing %q: %v", want, tt.Texts())
 		}
@@ -704,5 +748,56 @@ func TestSearchFieldKeepsFocusWhileTyping(t *testing.T) {
 	}
 	if len(a.torrents) != 1 || a.torrents[0].Title != "Shetland" {
 		t.Fatalf("search results = %+v", a.torrents)
+	}
+}
+
+// Stopping a scrape must end it quickly, report "Scrape stopped", and not
+// record the cancellation as a source failure.
+func TestStopScrapeEndsCleanly(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(5 * time.Second):
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+
+	a, s := testApp(t)
+	a.scraper = scraper.New()
+	a.scraper.Delay = 10 * time.Millisecond
+	a.scrapePages = 3
+	a.sources = []store.Source{{
+		ID: "stoptest", Kind: scraper.KindPirateBay, User: "stoptest",
+		Label: "Stop test", BaseURL: srv.URL, Enabled: true,
+	}}
+	// Keep the seeded sources out of the scrape set.
+	a.startScrape()
+	if !a.scraping {
+		t.Fatal("scrape did not start")
+	}
+	// Let the goroutine reach the slow page request.
+	time.Sleep(80 * time.Millisecond)
+	a.stopScrape()
+	if !a.scrapeStopping {
+		t.Fatal("scrape is not marked as stopping")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for a.scraping && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if a.scraping {
+		t.Fatal("scrape did not stop")
+	}
+	if !strings.Contains(a.toast, "Scrape stopped") {
+		t.Fatalf("toast = %q, want Scrape stopped", a.toast)
+	}
+	sources, err := s.Sources(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, src := range sources {
+		if src.LastError != "" {
+			t.Fatalf("stopping recorded a source error: %q", src.LastError)
+		}
 	}
 }

@@ -41,10 +41,16 @@ func (a *app) startScrapeSource(src store.Source) {
 	a.runScrape([]scraper.Source{src.Aggregator()}, a.scrapePages)
 }
 
+// errScrapeStopped is the cancellation cause when the user presses Stop.
+var errScrapeStopped = errors.New("scrape stopped")
+
 func (a *app) runScrape(sources []scraper.Source, pages int) {
-	ctx, cancel := context.WithCancel(context.Background())
-	a.scrapeCancel = cancel
+	ctx, cancel := context.WithCancelCause(context.Background())
+	a.scrapeGen++
+	gen := a.scrapeGen
+	a.scrapeCancel = func() { cancel(errScrapeStopped) }
 	a.scraping = true
+	a.scrapeStopping = false
 	// Any scrape, manual or scheduled, moves the next scheduled one a full
 	// interval out.
 	if a.scrapeInterval > 0 {
@@ -59,11 +65,45 @@ func (a *app) runScrape(sources []scraper.Source, pages int) {
 		a.scrapePagesAt += src.PagesFor(pages)
 	}
 	a.scrapeStatus = "Starting…"
-	go a.scrapeAll(ctx, sources, pages)
+	a.touch()
+	go a.scrapeAll(ctx, cancel, gen, sources, pages)
+}
+
+// postScrape runs fn on the UI thread only if gen is still the current
+// scrape. This keeps a late update from a stopped scrape from overwriting
+// the status or results of a newer one.
+func (a *app) postScrape(gen int, fn func()) {
+	if a.win == nil {
+		fn()
+		return
+	}
+	a.win.Update(func() {
+		if gen != a.scrapeGen {
+			return
+		}
+		fn()
+	})
+}
+
+// postScrapeProgress is postScrape for intermediate status updates, which
+// must not overwrite "Stopping…" after the user pressed Stop.
+func (a *app) postScrapeProgress(gen int, fn func()) {
+	if a.win == nil {
+		if !a.scrapeStopping {
+			fn()
+		}
+		return
+	}
+	a.win.Update(func() {
+		if gen != a.scrapeGen || a.scrapeStopping {
+			return
+		}
+		fn()
+	})
 }
 
 // scrapeAll reads each source in turn and saves its pages as they come.
-func (a *app) scrapeAll(ctx context.Context, sources []scraper.Source, pages int) {
+func (a *app) scrapeAll(ctx context.Context, cancel context.CancelCauseFunc, gen int, sources []scraper.Source, pages int) {
 	newTotal := 0
 	foundTotal := 0
 	donePages := 0
@@ -72,7 +112,7 @@ func (a *app) scrapeAll(ctx context.Context, sources []scraper.Source, pages int
 		if ctx.Err() != nil {
 			break
 		}
-		a.win.Update(func() {
+		a.postScrapeProgress(gen, func() {
 			a.scrapeSource = src.Label
 			a.scrapeStatus = src.Label + " · starting"
 		})
@@ -91,15 +131,21 @@ func (a *app) scrapeAll(ctx context.Context, sources []scraper.Source, pages int
 			pending = pending[:0]
 		}
 		a.scraper.OnPage = func(source scraper.Source, page, found int) {
+			if ctx.Err() != nil {
+				return
+			}
 			flush()
 			donePages++
-			a.win.Update(func() {
+			a.postScrapeProgress(gen, func() {
 				a.scrapePage = donePages
 				a.scrapeSource = source.Label
 				a.scrapeStatus = fmt.Sprintf("%s · page %d/%d · %d new", source.Label, page, src.PagesFor(pages), srcNew)
 			})
 		}
 		stats, err := a.scraper.ScrapeUser(ctx, src, pages, func(t scraper.Torrent) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if t.InfoHash == "" {
 				return nil
 			}
@@ -110,30 +156,38 @@ func (a *app) scrapeAll(ctx context.Context, sources []scraper.Source, pages int
 			return nil
 		})
 		flush()
-		if err != nil && !errors.Is(err, context.Canceled) {
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, errScrapeStopped) {
 			srcErr = err
 		}
-		if srcErr != nil || len(stats.Errors) > 0 {
-			errTotal++
-		}
 		if ctx.Err() != nil {
-			_ = a.store.RecordScrape(context.Background(), src, stats.Found, stats.Pages, context.Canceled)
+			// A stopped scrape is not a source failure; keep the source's
+			// previous scrape time and error state untouched.
+			if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, errScrapeStopped) && !errors.Is(cause, context.Canceled) {
+				_ = a.store.RecordScrape(context.Background(), src, stats.Found, stats.Pages, cause)
+			}
 			break
+		}
+		if srcErr == nil && len(stats.Errors) > 0 {
+			srcErr = stats.Errors[0]
+		}
+		if srcErr != nil {
+			errTotal++
 		}
 		_ = a.store.RecordScrape(context.Background(), src, stats.Found, stats.Pages, srcErr)
 		newTotal += srcNew
 		foundTotal += stats.Found
-		a.win.Update(func() {
+		a.postScrapeProgress(gen, func() {
 			a.scrapeNew = newTotal
 			a.reload()
 		})
 	}
-	cancel := a.scrapeCancel
-	a.win.Update(func() {
+	a.scraper.OnPage = nil
+	a.postScrape(gen, func() {
 		a.scraping = false
+		a.scrapeStopping = false
 		a.scrapeCancel = nil
 		if cancel != nil {
-			cancel()
+			cancel(context.Canceled)
 		}
 		a.scrapeStatus = ""
 		a.scrapeSource = ""
@@ -147,7 +201,7 @@ func (a *app) scrapeAll(ctx context.Context, sources []scraper.Source, pages int
 		}
 		a.reload()
 		switch {
-		case errors.Is(ctx.Err(), context.Canceled):
+		case errors.Is(context.Cause(ctx), errScrapeStopped):
 			a.notify("Scrape stopped")
 		case foundTotal > 0 && errTotal > 0:
 			a.notify(fmt.Sprintf("Scraped %s releases · %s new · %d uploaders had errors", count(foundTotal), count(newTotal), errTotal))
@@ -162,6 +216,10 @@ func (a *app) scrapeAll(ctx context.Context, sources []scraper.Source, pages int
 }
 
 func (a *app) stopScrape() {
+	if !a.scraping {
+		return
+	}
+	a.scrapeStopping = true
 	if a.scrapeCancel != nil {
 		a.scrapeCancel()
 	}

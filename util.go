@@ -144,8 +144,8 @@ func cleanTitle(name string) string {
 
 // pill is a small rounded label.
 func pill(text string, fg, bg style.Color) ui.Element {
-	return ui.Row().Style(style.Padding(3, 8), style.Radius(999), style.Background(bg), style.Align(style.Center)).Children(func() {
-		ui.Text(text).Style(style.FontSize(10.5), style.FontWeight(style.Bold), style.TextColor(fg), style.SingleLine(true))
+	return ui.Row().Style(style.Padding(2, 7), style.Radius(6), style.Background(bg), style.Align(style.Center)).Children(func() {
+		ui.Text(text).Style(style.FontSize(10), style.FontWeight(style.Medium), style.TextColor(fg), style.SingleLine(true))
 	})
 }
 

@@ -16,21 +16,21 @@ func (a *app) sidebar(p palette, bar ui.TitleBar) {
 	if bar.Left > 0 {
 		top = bar.Bottom + 10
 	}
-	ui.Column().Style(s.Width(252), s.NoShrink(true), s.Height(s.Fill), s.Background(p.sidebar), s.BorderColor(p.border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
+	ui.Column().Style(s.Width(256), s.NoShrink(true), s.Height(s.Fill), s.Background(p.sidebar), s.BorderColor(p.border), s.BorderWidth(0, 0, 0, 1)).Children(func() {
 		// Brand, in the room the window controls leave.
-		ui.Row().Style(s.Height(44), s.Padding(top, 18, 0, 20), s.Gap(11), s.Align(s.Center)).DragWindow().Children(func() {
-			ui.Box().Style(style.Width(34), style.Height(34)).Style(s.Radius(11), ui.GradientFill(ui.LinearGradient{From: p.accent, To: p.accent2, Angle: 135}), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Icon(icons["play"]).Style(s.FontSize(17), s.TextColor(p.onAccent))
+		ui.Row().Style(s.Height(44), s.Padding(top, 18, 0, 18), s.Gap(10), s.Align(s.Center)).DragWindow().Children(func() {
+			ui.Box().Style(style.Width(28), style.Height(28)).Style(s.Radius(8), s.Background(p.accent), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Icon(icons["play"]).Style(s.FontSize(14), s.TextColor(p.onAccent))
 			})
 			ui.Column().Style(s.Gap(0)).Children(func() {
-				ui.Text("TORRE").Style(s.FontSize(17), s.FontWeight(s.Bold), s.LetterSpacing(2.4), s.TextColor(p.text))
-				ui.Text("torrent cinema").Style(s.FontSize(9.5), s.TextColor(p.faint), s.LetterSpacing(0.6))
+				ui.Text("Torre").Style(s.FontSize(15), s.FontWeight(s.Semibold), s.TextColor(p.text), s.LetterSpacing(0.2))
+				ui.Text("torrent cinema").Style(s.FontSize(10), s.TextColor(p.faint))
 			})
 		})
-		ui.Box().Style(s.Height(14))
+		ui.Box().Style(s.Height(10))
 		ui.ScrollView().Style(s.Grow(1)).Children(func() {
-			ui.Column().Style(s.Padding(0, 12, 12, 12), s.Gap(4)).Children(func() {
-				ui.Text("LIBRARY").Style(s.FontSize(9.5), s.FontWeight(s.Bold), s.LetterSpacing(1.4), s.TextColor(p.faint), s.Padding(0, 10, 6, 10))
+			ui.Column().Style(s.Padding(0, 10, 10, 10), s.Gap(2)).Children(func() {
+				ui.Text("Library").Style(s.FontSize(11.5), s.FontWeight(s.Medium), s.TextColor(p.muted), s.Padding(0, 8, 6, 8))
 				a.navEntry(p, "dashboard", "Dashboard", "home", "")
 				a.navEntry(p, "search", "Search", "search", "")
 				a.navEntry(p, "discover", "Discover", "globe", "")
@@ -40,9 +40,9 @@ func (a *app) sidebar(p palette, bar ui.TitleBar) {
 				a.navEntry(p, "player", "Player", "play", "")
 				a.navEntry(p, "watchlist", "Watchlist", "heart", countBadge(a.stats.Watchlisted))
 
-				ui.Row().Style(s.Height(22))
-				ui.Row().Style(s.Padding(0, 10, 4, 10), s.Align(s.Center)).Children(func() {
-					ui.Text("UPLOADERS").Style(s.FontSize(9.5), s.FontWeight(s.Bold), s.LetterSpacing(1.4), s.TextColor(p.faint), s.Grow(1))
+				ui.Row().Style(s.Height(16))
+				ui.Row().Style(s.Padding(0, 8, 4, 8), s.Align(s.Center)).Children(func() {
+					ui.Text("Uploaders").Style(s.FontSize(11.5), s.FontWeight(s.Medium), s.TextColor(p.muted), s.Grow(1))
 					if a.scraping {
 						ui.Spinner().Style(s.FontSize(12), s.TextColor(p.accent))
 					} else {
@@ -51,7 +51,7 @@ func (a *app) sidebar(p palette, bar ui.TitleBar) {
 					}
 				})
 				a.sourceEntries(p)
-				ui.Row().Style(s.Height(18))
+				ui.Row().Style(s.Height(14))
 				a.navEntry(p, "settings", "Settings", "settings", "")
 			})
 		})
@@ -62,23 +62,23 @@ func (a *app) sidebar(p palette, bar ui.TitleBar) {
 // navEntry is one page in the sidebar.
 func (a *app) navEntry(p palette, id, label, icon, badge string) {
 	current := a.page == id
-	attrs := []style.Attr{s.Height(38), s.Padding(0, 10), s.Radius(11), s.Gap(12), s.Justify(s.Start), s.Cursor(s.CursorPointer)}
+	attrs := []style.Attr{s.Height(34), s.Padding(0, 8), s.Radius(8), s.Gap(10), s.Justify(s.Start), s.Cursor(s.CursorPointer)}
 	if current {
 		attrs = append(attrs, s.Background(p.selection))
 	} else {
 		attrs = append(attrs, s.Hover(s.Background(p.hover)))
 	}
 	b := ui.ButtonBase().Key("nav-" + id).Style(attrs...).Label(label)
-	ink := p.text
+	ink := p.muted
 	if current {
-		ink = p.accent2
+		ink = p.text
 	}
 	b.Children(func() {
-		ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
-			ui.Icon(icons[icon]).Style(s.FontSize(17), s.TextColor(ink))
+		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+			ui.Icon(icons[icon]).Style(s.FontSize(16), s.TextColor(ink))
 			ui.Text(label).Style(s.FontSize(13), s.TextColor(ink), s.Grow(1), s.SingleLine(true))
 			if badge != "" {
-				ui.Badge(badge).Style(s.Background(p.accent), s.TextColor(p.onAccent))
+				ui.Badge(badge).Style(s.Background(p.surface2), s.TextColor(p.muted))
 			}
 		})
 	})
@@ -94,7 +94,7 @@ func (a *app) sourceEntries(p palette) {
 	for _, src := range a.sources {
 		src := src
 		on := a.sourceFilter == src.ID
-		attrs := []style.Attr{s.Height(34), s.Padding(0, 10), s.Radius(10), s.Gap(10), s.Justify(s.Start), s.Cursor(s.CursorPointer)}
+		attrs := []style.Attr{s.Height(32), s.Padding(0, 8), s.Radius(8), s.Gap(8), s.Justify(s.Start), s.Cursor(s.CursorPointer)}
 		if on {
 			attrs = append(attrs, s.Background(p.selection))
 		} else {
@@ -115,9 +115,9 @@ func (a *app) sourceEntries(p palette) {
 			col = p.danger
 		}
 		b.Children(func() {
-			ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
-				dot(col, 6)
-				ui.Text(src.Label).Style(s.FontSize(12), s.TextColor(p.muted), s.Grow(1), s.SingleLine(true))
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				dot(col, 5)
+				ui.Text(src.Label).Style(s.FontSize(12.5), s.TextColor(p.muted), s.Grow(1), s.SingleLine(true))
 				if count > 0 {
 					ui.Text(countString(count)).Style(s.FontSize(10.5), s.TextColor(p.faint))
 				}
@@ -148,8 +148,8 @@ func (a *app) sourceEntries(p palette) {
 
 // sidebarFoot shows the scrape state and where media goes.
 func (a *app) sidebarFoot(p palette) {
-	ui.Column().Style(s.Padding(12, 12, 14, 12), s.Gap(9), s.BorderColor(p.border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
-		card := ui.Column().Style(s.Padding(10, 12), s.Radius(12), s.Background(p.surface2), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(6))
+	ui.Column().Style(s.Padding(10, 10, 12, 10), s.Gap(8), s.BorderColor(p.border), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+		card := ui.Column().Style(s.Padding(10, 12), s.Radius(10), s.Background(p.surface), s.BorderWidth(1), s.BorderColor(p.border), s.Gap(5))
 		card.Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 				if a.scraping {

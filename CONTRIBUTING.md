@@ -14,11 +14,12 @@ go test ./...         # unit tests; UI screens render headlessly
 go tool mygo build -platform linux/amd64
 ```
 
-On Linux, the tests and the packaged app need GTK 3 and GStreamer. FFmpeg is
-optional, but the player needs it for MKV, HEVC and AV1:
+On Linux, the tests and the packaged app need GTK 4.14 and GStreamer. FFmpeg is
+optional, but Remux, Transcode and embedded subtitles need it; FFprobe lists
+the embedded subtitle tracks when present:
 
 ```sh
-sudo apt install libgtk-3-0 libgstreamer1.0-0 gstreamer1.0-plugins-base \
+sudo apt install libgtk-4-1 libgstreamer1.0-0 gstreamer1.0-plugins-base \
   gstreamer1.0-plugins-good gstreamer1.0-libav ffmpeg
 ```
 

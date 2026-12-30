@@ -18,8 +18,8 @@ func (a *app) overlays(p palette) {
 	a.modeModal(p)
 	a.subtitlesModal(p)
 	if a.toast != "" {
-		ui.Row().Style(s.Position(s.Absolute), s.Bottom(22), s.Right(26), s.MaxWidth(440), s.Padding(11, 15), s.Radius(12), s.Background(p.raised), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(s.BoxShadow{X: 0, Y: 8, Blur: 26, Spread: 0, Color: s.RGBA(0, 0, 0, 0.35)}), s.Align(s.Center), s.Gap(9)).Children(func() {
-			dot(p.accent, 7)
+		ui.Row().Style(s.Position(s.Absolute), s.Bottom(22), s.Right(26), s.MaxWidth(440), s.Padding(11, 15), s.Radius(10), s.Background(p.raised), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 20, Spread: 0, Color: s.RGBA(0, 0, 0, 0.30)}), s.Align(s.Center), s.Gap(8)).Children(func() {
+			dot(p.accent, 6)
 			ui.Text(a.toast).Style(s.FontSize(11.5), s.TextColor(p.text))
 		})
 	}
@@ -29,14 +29,14 @@ func (a *app) addMagnetModal(p palette) {
 	if !a.addOpen {
 		return
 	}
-	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, 0.62)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		ui.Column().Style(s.Width(540), s.Padding(22, 24), s.Radius(18), s.Background(p.raised), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(s.BoxShadow{X: 0, Y: 24, Blur: 60, Spread: 0, Color: s.RGBA(0, 0, 0, 0.45)}), s.Gap(12)).Children(func() {
+	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, 0.55)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Column().Style(s.Width(540), s.Padding(20, 22), s.Radius(12), s.Background(p.raised), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: s.RGBA(0, 0, 0, 0.35)}), s.Gap(12)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
-				ui.Box().Style(style.Width(36), style.Height(36)).Style(s.Radius(11), s.Background(p.accent.Alpha(0.16)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					ui.Icon(icons["magnet"]).Style(s.FontSize(18), s.TextColor(p.accent2))
+				ui.Box().Style(style.Width(32), style.Height(32)).Style(s.Radius(8), s.Background(p.accent.Alpha(0.15)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Icon(icons["magnet"]).Style(s.FontSize(16), s.TextColor(p.accent2))
 				})
 				ui.Column().Style(s.Gap(1)).Children(func() {
-					ui.Text("Open a torrent").Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(p.text))
+					ui.Text("Open a torrent").Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(p.text))
 					ui.Text("Paste a magnet link or an info hash. Torre fetches its metadata from the swarm.").Style(s.FontSize(11), s.TextColor(p.muted))
 				})
 			})
@@ -76,9 +76,9 @@ func (a *app) removeModal(p palette) {
 	if !a.removeOpen {
 		return
 	}
-	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, 0.62)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		ui.Column().Style(s.Width(460), s.Padding(22, 24), s.Radius(18), s.Background(p.raised), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(s.BoxShadow{X: 0, Y: 24, Blur: 60, Spread: 0, Color: s.RGBA(0, 0, 0, 0.45)}), s.Gap(12)).Children(func() {
-			ui.Text("Remove this download?").Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(p.text))
+	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, 0.55)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Column().Style(s.Width(460), s.Padding(20, 22), s.Radius(12), s.Background(p.raised), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: s.RGBA(0, 0, 0, 0.35)}), s.Gap(12)).Children(func() {
+			ui.Text("Remove this download?").Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(p.text))
 			ui.Text("The torrent stops and leaves Downloads. The files stay unless you choose to delete them.").
 				Style(s.FontSize(11.5), s.TextColor(p.muted))
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -103,11 +103,11 @@ func (a *app) removeModal(p palette) {
 }
 
 func dangerButton(p palette, key, name, label string) ui.Element {
-	b := ui.ButtonBase().Key(key).Style(s.Padding(9, 14), s.Radius(11), s.Cursor(s.CursorPointer), s.Gap(8), s.Background(p.danger), style.Hover(s.Background(p.danger.Mix(s.Hex("#ffffff"), 0.12)))).Label(label)
+	b := ui.ButtonBase().Key(key).Style(s.Padding(8, 13), s.Radius(8), s.Cursor(s.CursorPointer), s.Gap(7), s.Background(p.danger), style.Hover(s.Background(p.danger.Mix(s.Hex("#ffffff"), 0.12)))).Label(label)
 	b.Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Icon(icons[name]).Style(s.FontSize(15), s.TextColor(s.Hex("#ffffff")))
-			ui.Text(label).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.Hex("#ffffff")))
+		ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
+			ui.Icon(icons[name]).Style(s.FontSize(14), s.TextColor(s.Hex("#ffffff")))
+			ui.Text(label).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(s.Hex("#ffffff")))
 		})
 	})
 	return b
@@ -117,14 +117,14 @@ func (a *app) aboutModal(p palette) {
 	if !a.aboutOpen {
 		return
 	}
-	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, 0.62)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		ui.Column().Style(s.Width(520), s.Padding(24, 26), s.Radius(18), s.Background(p.raised), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(s.BoxShadow{X: 0, Y: 24, Blur: 60, Spread: 0, Color: s.RGBA(0, 0, 0, 0.45)}), s.Gap(12)).Children(func() {
+	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, 0.55)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Column().Style(s.Width(520), s.Padding(20, 22), s.Radius(12), s.Background(p.raised), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: s.RGBA(0, 0, 0, 0.35)}), s.Gap(12)).Children(func() {
 			ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
-				ui.Box().Style(style.Width(52), style.Height(52)).Style(s.Radius(15), ui.GradientFill(ui.LinearGradient{From: p.accent, To: p.accent2, Angle: 135}), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					ui.Icon(icons["play"]).Style(s.FontSize(24), s.TextColor(p.onAccent))
+				ui.Box().Style(style.Width(44), style.Height(44)).Style(s.Radius(10), s.Background(p.accent), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Icon(icons["play"]).Style(s.FontSize(20), s.TextColor(p.onAccent))
 				})
 				ui.Column().Style(s.Gap(1)).Children(func() {
-					ui.Text("Torre").Style(s.FontSize(24), s.FontWeight(s.Bold), s.TextColor(p.text), s.LetterSpacing(1))
+					ui.Text("Torre").Style(s.FontSize(20), s.FontWeight(s.Semibold), s.TextColor(p.text))
 					ui.Textf("Version %s · native torrent cinema", mygo.App.Version()).Style(s.FontSize(11), s.TextColor(p.muted))
 				})
 			})
@@ -159,9 +159,9 @@ func (a *app) shortcutsModal(p palette) {
 	if !a.shortcutsOpen {
 		return
 	}
-	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, 0.62)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		ui.Column().Style(s.Width(520), s.Padding(22, 24), s.Radius(18), s.Background(p.raised), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(s.BoxShadow{X: 0, Y: 24, Blur: 60, Spread: 0, Color: s.RGBA(0, 0, 0, 0.45)}), s.Gap(12)).Children(func() {
-			ui.Text("Keyboard shortcuts").Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(p.text))
+	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, 0.55)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Column().Style(s.Width(520), s.Padding(20, 22), s.Radius(12), s.Background(p.raised), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: s.RGBA(0, 0, 0, 0.35)}), s.Gap(12)).Children(func() {
+			ui.Text("Keyboard shortcuts").Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(p.text))
 			for _, row := range [][2]string{
 				{"⌘/Ctrl 1 – 8", "Dashboard, Search, Downloads, Player, Watchlist, Stream, Sources, Discover"},
 				{"⌘/Ctrl R", "Scrape uploaders"},
@@ -175,7 +175,7 @@ func (a *app) shortcutsModal(p palette) {
 				{"Esc", "Leave full screen, or stop the player"},
 			} {
 				ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
-					ui.Text(row[0]).Style(s.FontSize(10.5), s.FontWeight(s.Bold), s.TextColor(p.accent2), s.Width(120), s.NoShrink(true))
+					ui.Text(row[0]).Style(s.FontSize(10.5), s.FontWeight(s.Medium), s.TextColor(p.muted), s.Width(120), s.NoShrink(true))
 					ui.Text(row[1]).Style(s.FontSize(11.5), s.TextColor(p.text), s.Grow(1))
 				})
 			}
@@ -194,9 +194,9 @@ func (a *app) modeModal(p palette) {
 	if !a.modeOpen {
 		return
 	}
-	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, 0.62)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		ui.Column().Style(s.Width(520), s.Padding(22, 24), s.Radius(18), s.Background(p.raised), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(s.BoxShadow{X: 0, Y: 24, Blur: 60, Spread: 0, Color: s.RGBA(0, 0, 0, 0.45)}), s.Gap(8)).Children(func() {
-			ui.Text("Playback mode").Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(p.text))
+	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, 0.55)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Column().Style(s.Width(520), s.Padding(20, 22), s.Radius(12), s.Background(p.raised), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: s.RGBA(0, 0, 0, 0.35)}), s.Gap(8)).Children(func() {
+			ui.Text("Playback mode").Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(p.text))
 			ui.Text("Torre restarts the stream when you choose another mode.").Style(s.FontSize(11), s.TextColor(p.muted))
 			for _, m := range []struct {
 				mode  stream.Mode
@@ -210,7 +210,7 @@ func (a *app) modeModal(p palette) {
 			} {
 				m := m
 				on := a.playbackMode == m.mode
-				attrs := []style.Attr{s.Padding(11, 13), s.Radius(11), s.Gap(10), s.Justify(s.Start), s.Cursor(s.CursorPointer)}
+				attrs := []style.Attr{s.Padding(10, 12), s.Radius(8), s.Gap(10), s.Justify(s.Start), s.Cursor(s.CursorPointer)}
 				if on {
 					attrs = append(attrs, s.Background(p.selection), s.BorderWidth(1), s.BorderColor(p.accent.Alpha(0.5)))
 				} else {
@@ -225,7 +225,7 @@ func (a *app) modeModal(p palette) {
 							}
 						})
 						ui.Column().Style(s.Gap(1)).Children(func() {
-							ui.Text(m.title).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.TextColor(p.text))
+							ui.Text(m.title).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(p.text))
 							ui.Text(m.body).Style(s.FontSize(10.5), s.TextColor(p.muted))
 						})
 					})

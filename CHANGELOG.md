@@ -116,6 +116,21 @@ pushes; CI does the rest. See [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
   picked. Bitmap tracks (PGS, VobSub) get a clear message rather than an
   FFmpeg error.
 
+- **Search stays fast on a big library and while scraping.** SQLite runs in
+  WAL mode with a dedicated read connection, a 64 MB page cache and in-memory
+  temporary tables; substring fallback uses `instr` instead of a `LIKE` scan.
+  One- and two-letter prefixes wait longer before querying, and a cancelled
+  search no longer triggers a stale full-window rebuild.
+- **Stopping a scrape ends promptly and cleanly.** Cancelling no longer records
+  `context canceled` as a source failure, late page updates cannot overwrite
+  "Stopping…", and already-fetched rows stop being processed immediately.
+- **The torrent engine is more robust.** Runtime seeding toggles take effect
+  without restart; pause/resume keeps stream-vs-download mode; choosing a file
+  restores its priority; stream-to-download promotion keeps valid v2 piece
+  layers and connected peers; storage opening and session state are guarded
+  against concurrent use; duplicate peer IDs, hashing concurrency, request
+  stealing grace and startup dial rate are tuned.
+
 ## [0.2.0] - 2026-11-26
 
 ### Added

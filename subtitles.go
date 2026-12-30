@@ -432,14 +432,14 @@ func (a *app) subtitlesModal(p palette) {
 	if !a.subtitleOpen {
 		return
 	}
-	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, 0.62)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		ui.Column().Style(s.Width(560), s.Padding(22, 24), s.Radius(18), s.Background(p.raised), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(s.BoxShadow{X: 0, Y: 24, Blur: 60, Spread: 0, Color: s.RGBA(0, 0, 0, 0.45)}), s.Gap(10)).Children(func() {
+	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Background(s.RGBA(0, 0, 0, 0.55)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Column().Style(s.Width(560), s.Padding(20, 22), s.Radius(12), s.Background(p.raised), s.BorderWidth(1), s.BorderColor(p.border), s.Shadow(s.BoxShadow{X: 0, Y: 12, Blur: 32, Spread: 0, Color: s.RGBA(0, 0, 0, 0.35)}), s.Gap(10)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
-				ui.Box().Style(style.Width(36), style.Height(36)).Style(s.Radius(11), s.Background(p.accent.Alpha(0.16)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					ui.Icon(icons["captions"]).Style(s.FontSize(18), s.TextColor(p.accent2))
+				ui.Box().Style(style.Width(32), style.Height(32)).Style(s.Radius(8), s.Background(p.accent.Alpha(0.15)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Icon(icons["captions"]).Style(s.FontSize(16), s.TextColor(p.accent2))
 				})
 				ui.Column().Style(s.Gap(1), s.Grow(1)).Children(func() {
-					ui.Text("Subtitles").Style(s.FontSize(17), s.FontWeight(s.Bold), s.TextColor(p.text))
+					ui.Text("Subtitles").Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(p.text))
 					ui.Text("Tracks found in the torrent, embedded in the video, or imported from a file.").Style(s.FontSize(11), s.TextColor(p.muted))
 				})
 			})

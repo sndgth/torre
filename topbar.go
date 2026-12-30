@@ -31,16 +31,16 @@ func sortLabel(value string) string {
 // topbar draws the page's title and actions.
 func (a *app) topbar(p palette, bar ui.TitleBar) {
 	c := ui.Current()
-	height := max(bar.Height, 62)
+	height := max(bar.Height, 56)
 	right := bar.Right + 16
 	if right < 18 {
 		right = 18
 	}
-	ui.Row().Style(style.Height(height), style.NoShrink(true), style.Padding(0, right, 0, 24), style.Gap(14), style.Align(style.Center), style.Background(p.bg), style.BorderColor(p.border), style.BorderWidth(0, 0, 1, 0)).DragWindow().Children(func() {
+	ui.Row().Style(style.Height(height), style.NoShrink(true), style.Padding(0, right, 0, 22), style.Gap(12), style.Align(style.Center), style.Background(p.bg), style.BorderColor(p.border), style.BorderWidth(0, 0, 1, 0)).DragWindow().Children(func() {
 		// Title.
 		ui.Column().Style(style.Gap(1), style.MinWidth(0)).Children(func() {
 			title, subtitle := a.pageTitle()
-			ui.Text(title).Style(style.FontSize(18), style.FontWeight(style.Bold), style.TextColor(p.text), style.SingleLine(true))
+			ui.Text(title).Style(style.FontSize(16), style.FontWeight(style.Semibold), style.TextColor(p.text), style.SingleLine(true))
 			if subtitle != "" {
 				ui.Text(subtitle).Style(style.FontSize(11), style.TextColor(p.faint), style.SingleLine(true))
 			}

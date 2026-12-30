@@ -16,8 +16,9 @@ import (
 // dashboardPage draws the library's list and its filters.
 func (a *app) dashboardPage(p palette, title, subtitle string) {
 	ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-		ui.ScrollView().Style(style.Grow(1)).Children(func() {
-			ui.Column().Style(style.Padding(22, 26, 30, 26), style.Gap(16)).Children(func() {
+		scroll := ui.ScrollView().Style(style.Grow(1)).TrackScroll(a.pageScrollFor(a.page))
+		scroll.Children(func() {
+			ui.Column().Style(style.Padding(20, 22, 28, 22), style.Gap(14)).Children(func() {
 				a.statsRow(p)
 				if len(a.continueWatching) > 0 && a.page != "watchlist" && a.query == "" && a.qualityFilter == "" && a.kindFilter == "" {
 					a.continueRow(p)
@@ -32,6 +33,21 @@ func (a *app) dashboardPage(p palette, title, subtitle string) {
 	})
 }
 
+// pageScrollFor returns the scroll state of a page, kept across the
+// rebuilds a reload makes: toggling the watchlist then leaves the page
+// where it was instead of jumping to the top.
+func (a *app) pageScrollFor(page string) *ui.ScrollState {
+	if a.pageScroll == nil {
+		a.pageScroll = map[string]*ui.ScrollState{}
+	}
+	s := a.pageScroll[page]
+	if s == nil {
+		s = ui.NewScrollState()
+		a.pageScroll[page] = s
+	}
+	return s
+}
+
 // statsRow is the dashboard's summary.
 func (a *app) statsRow(p palette) {
 	healthy := 0
@@ -43,7 +59,7 @@ func (a *app) statsRow(p palette) {
 	ui.Row().Style(style.Gap(10)).Children(func() {
 		statCard(p, "Library", count(a.stats.Total), "releases indexed", p.accent)
 		statCard(p, "Shows", count(a.stats.Shows), "in your library", p.accent3)
-		statCard(p, "Films", count(a.stats.Movies), "features and docs", style.Hex("#a78bfa"))
+		statCard(p, "Films", count(a.stats.Movies), "features and docs", p.violet)
 		statCard(p, "Healthy", count(healthy), "with live seeders", p.success)
 		statCard(p, "Downloading", count(a.stats.Downloads), fmt.Sprintf("%d completed", a.stats.Completed), p.warning)
 	})
@@ -66,7 +82,7 @@ func (a *app) continueRow(p palette) {
 // explore releases whose uploader page gave no upload time.
 func (a *app) freshRow(p palette) {
 	ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
-		ui.Text("Fresh from the scrape").Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(p.text))
+		ui.Text("Fresh from the scrape").Style(style.FontSize(14), style.FontWeight(style.Semibold), style.TextColor(p.text))
 		ui.Textf("%s new since your last visit", count(a.newCount)).Style(style.FontSize(11.5), style.TextColor(p.faint))
 		ui.Spacer()
 		b := chip(p, "fresh-show-all", "Show all new", false)
@@ -86,12 +102,12 @@ func (a *app) freshRow(p palette) {
 }
 
 func (a *app) freshCard(p palette, t store.Torrent) {
-	b := ui.ButtonBase().Key("fresh-"+t.InfoHash).Style(style.Width(248), style.Height(78), style.Padding(12, 14), style.Radius(12), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Cursor(style.CursorPointer), style.Justify(style.Start), style.Hover(style.Background(p.surface2))).Label("Play " + t.Title)
+	b := ui.ButtonBase().Key("fresh-"+t.InfoHash).Style(style.Width(248), style.Height(76), style.Padding(11, 13), style.Radius(10), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Cursor(style.CursorPointer), style.Justify(style.Start), style.Hover(style.Background(p.raised))).Label("Play " + t.Title)
 	b.Children(func() {
 		ui.Column().Style(style.Gap(5)).Children(func() {
 			ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-				ui.Badge("NEW").Style(style.Background(p.success.Alpha(0.16)), style.TextColor(p.success))
-				ui.Text(truncate(t.Title, 24)).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.TextColor(p.text), style.Grow(1), style.SingleLine(true))
+				ui.Badge("NEW").Style(style.Background(p.success.Alpha(0.14)), style.TextColor(p.success))
+				ui.Text(truncate(t.Title, 24)).Style(style.FontSize(12.5), style.FontWeight(style.Medium), style.TextColor(p.text), style.Grow(1), style.SingleLine(true))
 			})
 			meta := asLines(t.Uploader, fmt.Sprintf("%d seeders", t.Seeders), bytes(t.Size))
 			if t.UploadedAt.IsZero() && !t.FirstSeen.IsZero() {
@@ -107,7 +123,7 @@ func (a *app) freshCard(p palette, t store.Torrent) {
 }
 
 func (a *app) continueCard(p palette, t store.Torrent) {
-	b := ui.ButtonBase().Key("continue-"+t.InfoHash).Style(style.Width(248), style.Height(78), style.Padding(12, 14), style.Radius(12), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Cursor(style.CursorPointer), style.Justify(style.Start), style.Hover(style.Background(p.surface2))).Label("Resume " + t.Title)
+	b := ui.ButtonBase().Key("continue-"+t.InfoHash).Style(style.Width(248), style.Height(76), style.Padding(11, 13), style.Radius(10), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Cursor(style.CursorPointer), style.Justify(style.Start), style.Hover(style.Background(p.raised))).Label("Resume " + t.Title)
 	prog := 0.0
 	if t.PlayDuration > 0 {
 		prog = t.PlayPosition / t.PlayDuration
@@ -116,7 +132,7 @@ func (a *app) continueCard(p palette, t store.Torrent) {
 		ui.Column().Style(style.Gap(5)).Children(func() {
 			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				ui.Icon(icons["play"]).Style(style.FontSize(12), style.TextColor(p.accent2))
-				ui.Text(truncate(t.Title, 28)).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.TextColor(p.text), style.Grow(1), style.SingleLine(true))
+				ui.Text(truncate(t.Title, 28)).Style(style.FontSize(12.5), style.FontWeight(style.Medium), style.TextColor(p.text), style.Grow(1), style.SingleLine(true))
 			})
 			ui.ProgressBar(prog).Style(style.Height(3), style.TextColor(p.accent), style.Background(p.surface2))
 			ui.Textf("Resume at %s · %s", clock(t.PlayPosition), percent(prog)).Style(style.FontSize(10), style.TextColor(p.faint))
@@ -237,15 +253,15 @@ func (a *app) filters(p palette) {
 
 // torrentList draws every release matching the filters.
 func (a *app) torrentList(p palette) {
-	box := ui.Column().Style(style.Radius(14), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Overflow(style.Clip))
+	box := ui.Column().Style(style.Radius(10), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Overflow(style.Clip))
 	box.Children(func() {
-		ui.Row().Style(style.Height(34), style.Padding(0, 14), style.Gap(12), style.Align(style.Center), style.Background(p.surface2), style.BorderColor(p.border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-			ui.Text("RELEASE").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Grow(1))
+		ui.Row().Style(style.Height(32), style.Padding(0, 14), style.Gap(12), style.Align(style.Center), style.BorderColor(p.border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+			ui.Text("Release").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(p.muted), style.Grow(1))
 			if a.rowWidth > 1180 {
-				ui.Text("TYPE").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(64))
-				ui.Text("SIZE").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(76), style.TextAlign(style.End))
-				ui.Text("HEALTH").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(90), style.TextAlign(style.End))
-				ui.Text("UPLOADED").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1), style.TextColor(p.faint), style.Width(68), style.TextAlign(style.End))
+				ui.Text("Type").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(p.muted), style.Width(64))
+				ui.Text("Size").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(p.muted), style.Width(76), style.TextAlign(style.End))
+				ui.Text("Health").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(p.muted), style.Width(90), style.TextAlign(style.End))
+				ui.Text("Uploaded").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(p.muted), style.Width(68), style.TextAlign(style.End))
 				actions := float32(106)
 				if a.page == "watchlist" {
 					actions = 142
@@ -296,7 +312,7 @@ func (a *app) torrentRow(p palette, t store.Torrent) {
 	c := ui.Current()
 	selected := t.InfoHash == a.selectedHash
 	attrs := []style.Attr{
-		style.Height(62), style.Radius(0), style.Cursor(style.CursorPointer),
+		style.Height(58), style.Radius(0), style.Cursor(style.CursorPointer),
 		style.BorderColor(p.border), style.BorderWidth(0, 0, 1, 0),
 		style.Pressed(style.Background(p.press)),
 	}
@@ -309,7 +325,7 @@ func (a *app) torrentRow(p palette, t store.Torrent) {
 	kind := p.accent3
 	kindLabel := "SHOW"
 	if t.Kind == media.Movie {
-		kind = style.Hex("#a78bfa")
+		kind = p.violet
 		kindLabel = "MOVIE"
 	} else if t.Kind != media.Show {
 		kind = p.muted
@@ -334,18 +350,18 @@ func (a *app) torrentRow(p palette, t store.Torrent) {
 	})
 	row.Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, 14), style.Gap(12), style.Align(style.Center)).Children(func() {
-			ui.Box().Style(style.Width(3), style.Height(28), style.Radius(2), style.Background(kind), style.NoShrink(true))
+			ui.Box().Style(style.Width(3), style.Height(24), style.Radius(2), style.Background(kind), style.NoShrink(true))
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					ui.Text(t.Title).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(p.text), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+					ui.Text(t.Title).Style(style.FontSize(13), style.FontWeight(style.Medium), style.TextColor(p.text), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 					if t.Quality == "2160p" {
-						ui.Badge("4K").Style(style.Background(p.accent.Alpha(0.18)), style.TextColor(p.accent2))
+						ui.Badge("4K").Style(style.Background(p.accent.Alpha(0.15)), style.TextColor(p.accent2))
 					}
 					if !a.newSince.IsZero() && t.FirstSeen.After(a.newSince) {
-						ui.Badge("NEW").Style(style.Background(p.success.Alpha(0.16)), style.TextColor(p.success))
+						ui.Badge("NEW").Style(style.Background(p.success.Alpha(0.14)), style.TextColor(p.success))
 					}
 					if t.DownloadState == "done" {
-						ui.Badge("ON DISK").Style(style.Background(p.success.Alpha(0.16)), style.TextColor(p.success))
+						ui.Badge("ON DISK").Style(style.Background(p.success.Alpha(0.14)), style.TextColor(p.success))
 					}
 				})
 				meta := asLines(t.Info().Subtitle(), t.Codec, t.Group, bytes(t.Size), t.Uploader)
@@ -353,7 +369,7 @@ func (a *app) torrentRow(p palette, t store.Torrent) {
 			})
 			if a.rowWidth > 1180 {
 				ui.Box().Style(style.Width(64)).Children(func() {
-					pill(strings.ToUpper(kindLabel), kind, kind.Alpha(0.16))
+					pill(strings.ToUpper(kindLabel), kind, kind.Alpha(0.14))
 				})
 				ui.Text(bytes(t.Size)).Style(style.FontSize(11), style.TextColor(p.muted), style.Width(76), style.TextAlign(style.End))
 				ui.Row().Style(style.Width(90), style.Gap(8), style.Align(style.Center), style.Justify(style.End)).Children(func() {

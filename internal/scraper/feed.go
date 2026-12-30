@@ -33,10 +33,18 @@ func (s *Scraper) scrapeLinkSource(ctx context.Context, source Source, emit func
 		return stats, err
 	}
 	stats.Pages = 1
+	if err := ctx.Err(); err != nil {
+		stats.Finished = time.Now()
+		return stats, err
+	}
 	if s.OnPage != nil {
 		s.OnPage(source, 1, len(rows))
 	}
 	for _, t := range rows {
+		if err := ctx.Err(); err != nil {
+			stats.Finished = time.Now()
+			return stats, err
+		}
 		if t.InfoHash == "" {
 			continue
 		}

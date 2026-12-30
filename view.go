@@ -108,13 +108,13 @@ func (a *app) detailVisible(w float32) bool {
 
 // iconButton is a square, quiet button of one icon.
 func iconButton(p palette, key, name, label string) ui.Element {
-	b := ui.ButtonBase().Key(key).Style(style.Width(34), style.Height(34)).Style(
-		style.Radius(10), style.Cursor(style.CursorPointer),
+	b := ui.ButtonBase().Key(key).Style(style.Width(32), style.Height(32)).Style(
+		style.Radius(8), style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(p.hover)),
 		style.Pressed(style.Background(p.press)),
 	).Label(label).Tooltip(label)
 	b.Children(func() {
-		ui.Icon(icons[name]).Style(style.FontSize(17), style.TextColor(p.muted))
+		ui.Icon(icons[name]).Style(style.FontSize(16), style.TextColor(p.muted))
 	})
 	return b
 }
@@ -125,7 +125,7 @@ func watchButton(p palette, key string, on bool, label string) ui.Element {
 	name := "heart"
 	ink := p.muted
 	attrs := []style.Attr{
-		style.Radius(10), style.Cursor(style.CursorPointer),
+		style.Radius(8), style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(p.hover)),
 		style.Pressed(style.Background(p.press)),
 	}
@@ -133,14 +133,14 @@ func watchButton(p palette, key string, on bool, label string) ui.Element {
 		name = "heart-filled"
 		ink = p.accent
 		attrs = append(attrs,
-			style.Background(p.accent.Alpha(0.10)),
+			style.Background(p.accent.Alpha(0.12)),
 			style.Hover(style.Background(p.accent.Alpha(0.18))),
 			style.Pressed(style.Background(p.accent.Alpha(0.24))),
 		)
 	}
-	b := ui.ButtonBase().Key(key).Style(style.Width(34), style.Height(34)).Style(attrs...).Label(label).Tooltip(label)
+	b := ui.ButtonBase().Key(key).Style(style.Width(32), style.Height(32)).Style(attrs...).Label(label).Tooltip(label)
 	b.Children(func() {
-		ui.Icon(icons[name]).Style(style.FontSize(17), style.TextColor(ink))
+		ui.Icon(icons[name]).Style(style.FontSize(16), style.TextColor(ink))
 	})
 	return b
 }
@@ -148,30 +148,30 @@ func watchButton(p palette, key string, on bool, label string) ui.Element {
 // textButton is a quiet button of an icon and a label.
 func textButton(p palette, key, name, label string) ui.Element {
 	b := ui.ButtonBase().Key(key).Style(
-		style.Padding(8, 12), style.Radius(10), style.Cursor(style.CursorPointer), style.Gap(7),
-		style.Background(p.surface2),
-		style.Hover(style.Background(p.hover)),
+		style.Padding(7, 11), style.Radius(8), style.Cursor(style.CursorPointer), style.Gap(7),
+		style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border),
+		style.Hover(style.Background(p.raised)),
 		style.Pressed(style.Background(p.press)),
 	).Label(label)
 	b.Children(func() {
-		ui.Icon(icons[name]).Style(style.FontSize(15), style.TextColor(p.text))
-		ui.Text(label).Style(style.FontSize(12.5), style.TextColor(p.text), style.SingleLine(true))
+		ui.Icon(icons[name]).Style(style.FontSize(14), style.TextColor(p.muted))
+		ui.Text(label).Style(style.FontSize(12.5), style.FontWeight(style.Medium), style.TextColor(p.text), style.SingleLine(true))
 	})
 	return b
 }
 
-// accentButton is a pink button with an icon.
+// accentButton is the primary action with an icon.
 func accentButton(p palette, key, name, label string) ui.Element {
 	b := ui.ButtonBase().Key(key).Style(
-		style.Padding(9, 14), style.Radius(11), style.Cursor(style.CursorPointer), style.Gap(8),
+		style.Padding(8, 13), style.Radius(8), style.Cursor(style.CursorPointer), style.Gap(7),
 		style.Background(p.accent),
 		style.Hover(style.Background(p.accent2)),
 		style.Pressed(style.Background(p.accent)),
 	).Label(label)
 	b.Children(func() {
-		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Icon(icons[name]).Style(style.FontSize(15), style.TextColor(p.onAccent))
-			ui.Text(label).Style(style.FontSize(13), style.FontWeight(style.Bold), style.TextColor(p.onAccent), style.SingleLine(true))
+		ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+			ui.Icon(icons[name]).Style(style.FontSize(14), style.TextColor(p.onAccent))
+			ui.Text(label).Style(style.FontSize(12.5), style.FontWeight(style.Medium), style.TextColor(p.onAccent), style.SingleLine(true))
 		})
 	})
 	return b
@@ -180,16 +180,17 @@ func accentButton(p palette, key, name, label string) ui.Element {
 // chip is a filter chip.
 func chip(p palette, key, label string, on bool) ui.Element {
 	attrs := []style.Attr{
-		style.Padding(7, 12), style.Radius(999), style.Cursor(style.CursorPointer),
+		style.Padding(6, 11), style.Radius(999), style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(p.hover)),
 		style.Pressed(style.Background(p.press)),
+		style.BorderWidth(1),
 	}
 	ink := p.muted
 	if on {
-		attrs = append(attrs, style.Background(p.accent), style.BorderWidth(1), style.BorderColor(p.accent))
-		ink = p.onAccent
+		attrs = append(attrs, style.Background(p.raised), style.BorderColor(p.borderStrong))
+		ink = p.text
 	} else {
-		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(p.border))
+		attrs = append(attrs, style.BorderColor(p.border))
 	}
 	b := ui.ButtonBase().Key(key).Style(attrs...).Label(label)
 	b.Children(func() {
@@ -201,21 +202,22 @@ func chip(p palette, key, label string, on bool) ui.Element {
 // colorChip is a chip with a color swatch, used to pick an accent.
 func colorChip(p palette, key, label string, swatch style.Color, on bool) ui.Element {
 	attrs := []style.Attr{
-		style.Padding(7, 12), style.Radius(999), style.Cursor(style.CursorPointer),
+		style.Padding(6, 11), style.Radius(999), style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(p.hover)),
 		style.Pressed(style.Background(p.press)),
+		style.BorderWidth(1),
 	}
 	ink := p.muted
 	if on {
-		attrs = append(attrs, style.Background(p.accent), style.BorderWidth(1), style.BorderColor(p.accent))
-		ink = p.onAccent
+		attrs = append(attrs, style.Background(p.raised), style.BorderColor(p.borderStrong))
+		ink = p.text
 	} else {
-		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(p.border))
+		attrs = append(attrs, style.BorderColor(p.border))
 	}
 	b := ui.ButtonBase().Key(key).Style(attrs...).Label(label)
 	b.Children(func() {
 		ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-			dot(swatch, 11)
+			dot(swatch, 10)
 			ui.Text(label).Style(style.FontSize(12), style.TextColor(ink), style.SingleLine(true))
 		})
 	})
@@ -224,12 +226,12 @@ func colorChip(p palette, key, label string, swatch style.Color, on bool) ui.Ele
 
 // statCard is one number in the dashboard's summary.
 func statCard(p palette, label, value, note string, accent style.Color) ui.Element {
-	return ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(120), style.Padding(14, 16), style.Radius(14), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(4)).Children(func() {
-		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-			dot(accent, 7)
-			ui.Text(label).Style(style.FontSize(11), style.TextColor(p.muted), style.SingleLine(true))
+	return ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(120), style.Padding(13, 15), style.Radius(10), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(4)).Children(func() {
+		ui.Row().Style(style.Align(style.Center), style.Gap(7)).Children(func() {
+			dot(accent, 6)
+			ui.Text(label).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))
 		})
-		ui.Text(value).Style(style.FontSize(22), style.FontWeight(style.Bold), style.TextColor(p.text), style.SingleLine(true))
+		ui.Text(value).Style(style.FontSize(20), style.FontWeight(style.Semibold), style.TextColor(p.text), style.SingleLine(true))
 		if note != "" {
 			ui.Text(note).Style(style.FontSize(11), style.TextColor(p.faint), style.SingleLine(true))
 		}
@@ -239,7 +241,7 @@ func statCard(p palette, label, value, note string, accent style.Color) ui.Eleme
 // sectionHeading is a title and an optional trailing element.
 func sectionHeading(p palette, title, note string) {
 	ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
-		ui.Text(title).Style(style.FontSize(15), style.FontWeight(style.Bold), style.TextColor(p.text))
+		ui.Text(title).Style(style.FontSize(14), style.FontWeight(style.Semibold), style.TextColor(p.text))
 		if note != "" {
 			ui.Text(note).Style(style.FontSize(11.5), style.TextColor(p.faint))
 		}
@@ -261,10 +263,10 @@ func fieldRow(p palette, label, value string) {
 // emptyState is a quiet message in the middle of a page.
 func emptyState(p palette, icon, title, body string, action func()) {
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(10), style.Padding(40)).Children(func() {
-		ui.Box().Style(style.Width(56), style.Height(56)).Style(style.Radius(18), style.Background(p.surface2), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			ui.Icon(icons[icon]).Style(style.FontSize(24), style.TextColor(p.muted))
+		ui.Box().Style(style.Width(48), style.Height(48)).Style(style.Radius(12), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Icon(icons[icon]).Style(style.FontSize(21), style.TextColor(p.muted))
 		})
-		ui.Text(title).Style(style.FontSize(17), style.FontWeight(style.Bold), style.TextColor(p.text))
+		ui.Text(title).Style(style.FontSize(16), style.FontWeight(style.Semibold), style.TextColor(p.text))
 		ui.Text(body).Style(style.FontSize(12.5), style.TextColor(p.muted), style.MaxWidth(420), style.TextAlign(style.Center))
 		if action != nil {
 			ui.Row().Style(style.Margin(6, 0, 6, 0)).Children(action)

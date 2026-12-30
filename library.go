@@ -12,7 +12,24 @@ import (
 
 // searchDebounce is how long typing settles before the library is queried.
 // A short pause keeps every keystroke and every Delete from hitting SQLite.
-const searchDebounce = 160 * time.Millisecond
+// Short prefixes match huge swathes of the index, so they wait longer.
+const searchDebounce = 220 * time.Millisecond
+
+// searchDelay is the settle time for a query. One- and two-letter prefixes
+// return too many FTS matches to be useful, so typing through them should
+// not start a query at every key.
+func searchDelay(query string) time.Duration {
+	switch len([]rune(query)) {
+	case 0:
+		return 0
+	case 1:
+		return 450 * time.Millisecond
+	case 2:
+		return 320 * time.Millisecond
+	default:
+		return searchDebounce
+	}
+}
 
 // libraryFilter is the filter the current library page shows.
 func (a *app) libraryFilter(limit int) store.Filter {
@@ -63,10 +80,7 @@ func (a *app) onSearchChanged() {
 	gen := a.listGen
 	filter := a.libraryFilter(a.listPageSize)
 	query := strings.TrimSpace(a.query)
-	delay := searchDebounce
-	if query == "" {
-		delay = 0
-	}
+	delay := searchDelay(query)
 
 	// Tests and headless callers have no window to post to. Answer in the
 	// caller so the result is deterministic instead of racing a goroutine.
@@ -98,7 +112,7 @@ func (a *app) onSearchChanged() {
 			}
 		}
 		list, err := a.store.List(ctx, filter)
-		a.onUI(func() {
+		a.win.Update(func() {
 			if gen != a.listGen || page != a.page {
 				return
 			}
@@ -114,6 +128,7 @@ func (a *app) onSearchChanged() {
 			a.torrents = list
 			a.listDone = len(list) < a.listPageSize
 			a.syncSelection()
+			a.touch()
 		})
 	}()
 }

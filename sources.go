@@ -104,10 +104,10 @@ func sourceKindIcon(src scraper.Source) string {
 // mirror, RSS and Atom feeds, and pages that list magnet links.
 func (a *app) sourcesPage(p palette) {
 	ui.ScrollView().Style(style.Grow(1)).Children(func() {
-		ui.Column().Style(style.Padding(24, 26, 30, 26), style.Gap(16), style.MaxWidth(900)).Children(func() {
+		ui.Column().Style(style.Padding(20, 22, 28, 22), style.Gap(14), style.MaxWidth(900)).Children(func() {
 			ui.Row().Style(style.Gap(14), style.Align(style.End)).Children(func() {
 				ui.Column().Style(style.Gap(4), style.Grow(1)).Children(func() {
-					ui.Text("Sources & uploaders").Style(style.FontSize(21), style.FontWeight(style.Bold), style.TextColor(p.text))
+					ui.Text("Sources & uploaders").Style(style.FontSize(18), style.FontWeight(style.Semibold), style.TextColor(p.text))
 					ui.Text("Follow uploaders on any Pirate Bay mirror, or bring a film or TV feed or magnet page from another site.").
 						Style(style.FontSize(12), style.TextColor(p.muted))
 				})
@@ -207,10 +207,10 @@ func (a *app) sourcesPage(p palette) {
 				})
 			})
 
-			ui.Column().Style(style.Padding(16, 18), style.Radius(14), style.Background(p.surface2), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(8)).Children(func() {
+			ui.Column().Style(style.Padding(14, 16), style.Radius(10), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(8)).Children(func() {
 				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					ui.Icon(icons["info"]).Style(style.FontSize(14), style.TextColor(p.accent2))
-					ui.Text("What Torre can follow").Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.TextColor(p.text))
+					ui.Icon(icons["info"]).Style(style.FontSize(14), style.TextColor(p.muted))
+					ui.Text("What Torre can follow").Style(style.FontSize(13), style.FontWeight(style.Semibold), style.TextColor(p.text))
 				})
 				for _, line := range []string{
 					"Pirate Bay uploaders: a username and an optional mirror domain.",
@@ -231,13 +231,13 @@ func (a *app) sourcesPage(p palette) {
 
 // sourceRow is one source in the list.
 func (a *app) sourceRow(p palette, src store.Source) {
-	ui.Row().Style(style.Gap(12), style.Align(style.Center), style.Padding(12, 14), style.Radius(13), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border)).Children(func() {
-		ui.Box().Style(style.Width(36), style.Height(36)).Style(style.Radius(10), style.Background(p.surface2), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			ui.Icon(icons[sourceKindIcon(src.Aggregator())]).Style(style.FontSize(17), style.TextColor(p.accent2))
+	ui.Row().Style(style.Gap(12), style.Align(style.Center), style.Padding(11, 13), style.Radius(10), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border)).Children(func() {
+		ui.Box().Style(style.Width(32), style.Height(32)).Style(style.Radius(8), style.Background(p.surface2), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Icon(icons[sourceKindIcon(src.Aggregator())]).Style(style.FontSize(15), style.TextColor(p.muted))
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 			ui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-				ui.Text(src.Label).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.TextColor(p.text), style.SingleLine(true))
+				ui.Text(src.Label).Style(style.FontSize(12.5), style.FontWeight(style.Medium), style.TextColor(p.text), style.SingleLine(true))
 				pill(sourceKindLabel(src.Kind), p.accent3, p.accent3.Alpha(0.14))
 			})
 			ui.Text(sourceDetails(src)).Style(style.FontSize(10), style.TextColor(p.faint), style.SingleLine(true))

@@ -6,8 +6,8 @@
 
 Torre is a native desktop torrent cinema for Linux, macOS and Windows, written
 in Go with [MyGo](https://mygo.run). It scrapes the uploaders you follow, keeps
-their releases in SQLite, and streams them with a full BitTorrent client and the
-system's video player. No browser, no account, no telemetry.
+their releases in SQLite, and streams them with a full BitTorrent client and a
+native video player. No browser, no account, no telemetry.
 
 See [CHANGELOG.md](CHANGELOG.md) for the release history,
 [ROADMAP.md](ROADMAP.md) for the MyGo 1.0 feature audit and what comes next,
@@ -32,8 +32,8 @@ installers.
   with its series title, season and episode, year, quality, source, codec,
   audio, release group and container. The site's category is kept too.
 - **Keeps a real library.** Torrents, magnets, sizes, seeders, leechers,
-  upload dates and the time each was scraped are stored in SQLite. Watchlist,
-  resume points, downloads and settings live there as well.
+  upload dates and the time each was scraped are stored in SQLite. Sources,
+  watchlist, resume points, downloads and settings live there as well.
 - **Streams anything by link.** The Stream page takes a magnet link or a raw
   info hash, in hex or base32, fetches its metadata from the swarm, adds it to
   the library, and plays the best video file without waiting for a scrape.
@@ -97,7 +97,7 @@ and a `SHA256SUMS` file:
 | macOS (universal) | `torre-<version>.dmg` |
 | Windows | `torre-setup-<version>-amd64.exe` |
 
-`<version>` is the version on the release page, such as `0.2.0`. To check a
+`<version>` is the version on the release page, such as `0.3.0`. To check a
 download before running it:
 
 ```sh
@@ -114,13 +114,13 @@ command in `~/.local/bin` and an entry in the applications menu:
 
 ```sh
 # Debian / Ubuntu
-sudo apt install ./torre_0.2.0_amd64.deb
+sudo apt install ./torre_0.3.0_amd64.deb
 
 # Fedora / openSUSE
-sudo dnf install ./torre-0.2.0-1.x86_64.rpm
+sudo dnf install ./torre-0.3.0-1.x86_64.rpm
 
 # Any distribution, without root
-tar xzf torre-0.2.0-linux-amd64.tar.gz
+tar xzf torre-0.3.0-linux-amd64.tar.gz
 sh torre/install.sh
 ```
 
@@ -130,13 +130,19 @@ Control-click → **Open** (or `xattr -dr com.apple.quarantine /Applications/Tor
 On Windows, run the setup program; SmartScreen may ask you to confirm an
 unknown publisher.
 
-Linux needs GTK 3, and GStreamer with the base plugins for playback. FFmpeg is
-optional but needed for MKV, AVI, HEVC and AV1:
+Linux needs GTK 4.14, and GStreamer with the base plugins for playback. FFmpeg
+is optional: Direct playback of MP4/H.264 works without it, but Remux, Transcode
+and embedded subtitles need it, and FFprobe lists the subtitle tracks when it is
+present:
 
 ```sh
-sudo apt install libgtk-3-0 gstreamer1.0-plugins-base \
+sudo apt install libgtk-4-1 gstreamer1.0-plugins-base \
   gstreamer1.0-plugins-good gstreamer1.0-libav ffmpeg
 ```
+
+On Linux, Torre starts on the CPU renderer unless `MYGO_GPU` is set, which avoids
+a Vulkan layout crash on some older Intel drivers. Set `MYGO_GPU=1` to opt into
+the Vulkan renderer.
 
 ### Build from source
 
@@ -167,8 +173,8 @@ runs the unit tests; the opt-in live tests are described under
 
 ## Use it
 
-1. Start Torre. The first launch scrapes the four uploaders in the background;
-   the sidebar shows the progress.
+1. Start Torre. The first launch scrapes the five built-in sources in the
+   background; the sidebar shows the progress.
 2. Click a release to see its metadata. Press **Play** to stream it, **Download**
    to fetch the whole torrent, or the heart to save it to the watchlist.
 3. Set the media folder in **Settings**. Streaming keeps a bounded RAM window and
@@ -179,13 +185,28 @@ runs the unit tests; the opt-in live tests are described under
    remove the download and optionally its files.
 5. Press **⌘/Ctrl R** to scrape again, or let Torre scrape once at launch. The
    startup scrape can be turned off and a repeat schedule (every 30 minutes up
-   to once a day) set in **Settings → Scraping**. The default list order is
-   **Recently uploaded**; choose **Recently scraped** in the top bar if you
-   want the newest index entries.
+   to once a day, while Torre is open) set in **Settings → Scraping**. The
+   default list order is **Recently uploaded**; choose **Recently scraped** or
+   **New to Torre** in the top bar for the newest index entries or the latest
+   discoveries.
 6. Open **Discover** (**⌘/Ctrl 8**) to search The Pirate Bay itself. Type a
    title, pick a category and an order, then play, download, add to the
    watchlist, or right-click → **Add to library**. Only what you use is saved,
    so a search never floods the library.
+
+### Data and paths
+
+| Path | Contents |
+| --- | --- |
+| `~/.config/Torre` | The data folder: library, settings and conversion cache. |
+| `~/.config/Torre/torre.db` | SQLite library, sources, watchlist, resume points and settings, with the FTS5 index. |
+| `~/.config/Torre/transcodes` | Temporary HLS files from Remux and Transcode; clear them from Settings. |
+| `~/Downloads/Torre` | Default media folder for complete downloads. Streaming pieces stay in RAM. |
+| `~/.local/torre.app` | The user-local install; `~/.local/bin/torre` links to it. |
+| `/opt/torre` | The packaged Debian/RPM install. |
+
+Back up `torre.db` to keep the library, sources and resume points. The media
+folder can be moved independently.
 
 ### Playback modes
 
@@ -204,6 +225,43 @@ choppy, try **Auto** or **Direct** before choosing a smaller or H.264 release:
 If the in-app player cannot open a format, copy its stream URL and open it in
 VLC, or install FFmpeg and try again.
 
+### Subtitles
+
+The player's **CC** menu lists subtitle files that came with the torrent, text
+tracks embedded in the video, and subtitle files you import from disk. Press
+**C** to turn captions on or off; a release's own subtitle file is selected
+automatically when there is one.
+
+- Sidecar files are detected by extension and language in the file name.
+- Embedded tracks are listed with FFprobe, or FFmpeg's own input report when
+  FFprobe is not installed.
+- **Import subtitle file…** reads `.srt`, `.vtt`, `.ass`, `.ssa` and text `.sub`
+  files.
+- Delay a track by half a second at a time, reset it, or change the text size
+  from 12 to 48.
+
+Extracting an embedded track demuxes the whole video, so over a torrent it waits
+for the rest of the file to arrive. It runs in the background and stops when the
+video closes or another track is picked. Bitmap tracks such as PGS and VobSub
+are images and cannot be shown as text.
+
+### Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| ⌘/Ctrl 1–8 | Dashboard, Search, Downloads, Player, Watchlist, Stream, Sources, Discover |
+| ⌘/Ctrl R | Scrape every enabled source |
+| ⌘/Ctrl N | Open a torrent from a magnet link or info hash |
+| Space / K | Play or pause in the player |
+| ← / → | Rewind or fast forward 15 seconds |
+| M | Mute or unmute |
+| C | Turn subtitles on or off |
+| F | Enter or leave full screen |
+| Esc | Leave full screen, or stop the player |
+
+On macOS, **⌘** replaces **Ctrl**. Space and the arrow keys only act while the
+player is open and no text field has focus.
+
 ## Develop
 
 ```sh
@@ -220,9 +278,9 @@ TORRE_LIVE=1 go test ./internal/scraper ./internal/store ./internal/torrents ./i
 ## Versioning and releases
 
 Torre follows [Semantic Versioning](https://semver.org): `MAJOR.MINOR.PATCH`, with
-pre-release versions such as `0.2.0-rc.1` marked as GitHub prereleases. The
+pre-release versions such as `0.3.0-rc.1` marked as GitHub prereleases. The
 version in [`mygo.json`](mygo.json) is the single source of truth. The Git tag
-is `v` plus that version (`v0.2.0`), and the version is what the app reports and
+is `v` plus that version (`v0.3.0`), and the version is what the app reports and
 what update checks compare.
 
 [`CHANGELOG.md`](CHANGELOG.md) follows [Keep a Changelog](https://keepachangelog.com):
@@ -260,23 +318,30 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
 ```
 main.go              app state, window, services and menu
 view.go, theme.go    root layout, palette and helpers
-sidebar.go           navigation, uploaders and scrape status
+sidebar.go           navigation, sources and scrape status
 topbar.go            page title and actions
-dashboard.go         library list, filters and stats
+dashboard.go         library list, filters, stats and new arrivals
+library.go           full-text search, paging and list loading
+discover.go          Pirate Bay search page and result handling
 detail.go            the release panel
 downloads.go         download manager and peer table
-player.go            native video page and controls
+player.go            native video page, controls and full screen
+subtitles.go         subtitle menu, track loading and captions
 stream.go            manual info-hash and magnet streaming page
 manual.go            manual torrent parsing and library insertion
-sources.go           uploaders, RSS feeds and magnet-page configuration
+sources.go           uploaders, feeds and magnet-page configuration
 settings.go          preferences
 overlays.go          torrent, remove, about, shortcuts and mode dialogs
 tasks.go             scraping, downloading and watchlist work
-internal/scraper     Pirate Bay, RSS/Atom and magnet-page scrapers
+util.go              formatting, schedules and player helpers
+internal/scraper     Pirate Bay, ext.to, RSS/Atom and magnet-page scrapers,
+                     plus Pirate Bay search
 internal/media       release-name and metadata parser
-internal/store       SQLite schema and queries
+internal/store       SQLite schema, queries and the FTS5 search index
 internal/torrents    anacrolix/torrent client and sessions
-internal/stream      local range server and FFmpeg HLS conversion
+internal/stream      local range server, FFmpeg HLS conversion and
+                     embedded-subtitle probing
+internal/subs        subtitle parsers for SRT, VTT, ASS/SSA and SUB
 ```
 
 ## Cross-platform builds
@@ -312,8 +377,9 @@ for signing and notarization.
   demuxes the whole video, so on a torrent it ends only after the rest of the
   file has arrived; it runs in the background and can take a while. Bitmap
   subtitles such as PGS or VobSub are images and cannot be shown as text.
-- HEVC and AV1 playback depend on the system's decoders and FFmpeg. Auto mode
-  converts them to H.264 when FFmpeg is available.
+- HEVC and AV1 playback depend on the system's decoders and FFmpeg. Remux is
+  the default and converts only the audio; Auto mode converts the video to
+  H.264 on non-Linux systems when FFmpeg is available.
 - The stream server listens only on `127.0.0.1`, on a random port, for the
   lifetime of the app.
 

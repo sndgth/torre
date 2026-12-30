@@ -17,9 +17,12 @@ import (
 	"github.com/torre/app/internal/scraper"
 )
 
-// Store is the app's database.
+// Store is the app's database. Writes use db; reads use a second read-only
+// connection when the database is a file, so a scrape transaction cannot
+// stall a search (WAL lets readers run alongside a writer).
 type Store struct {
 	db   *sqlite.DB
+	read *sqlite.DB
 	path string
 }
 
@@ -145,11 +148,66 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{db: db, path: path}
+	if err := configureWrite(ctx, db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := s.migrate(ctx); err != nil {
 		db.Close()
 		return nil, err
 	}
+	if path != ":memory:" {
+		if read, err := sqlite.Open(ctx, path, sqlite.OpenOptions{ReadOnly: true}); err == nil {
+			if err := configureRead(ctx, read); err == nil {
+				s.read = read
+			} else {
+				_ = read.Close()
+			}
+		}
+	}
 	return s, nil
+}
+
+// configureWrite applies the performance settings that persist or only
+// affect the writing connection. WAL keeps reads from waiting on a scrape
+// and is the default for the library database.
+func configureWrite(ctx context.Context, db *sqlite.DB) error {
+	for _, pragma := range []string{
+		"PRAGMA journal_mode=WAL",
+		"PRAGMA synchronous=NORMAL",
+		"PRAGMA cache_size=-65536",
+		"PRAGMA temp_store=MEMORY",
+		"PRAGMA mmap_size=268435456",
+	} {
+		if _, err := db.Query(ctx, pragma); err != nil {
+			return fmt.Errorf("store: %s: %w", pragma, err)
+		}
+	}
+	return nil
+}
+
+// configureRead applies the connection-local cache settings to the
+// read-only connection. A failure is not fatal; Open falls back to the
+// writing connection.
+func configureRead(ctx context.Context, db *sqlite.DB) error {
+	for _, pragma := range []string{
+		"PRAGMA cache_size=-65536",
+		"PRAGMA temp_store=MEMORY",
+		"PRAGMA mmap_size=268435456",
+	} {
+		if _, err := db.Query(ctx, pragma); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// reader returns the connection reads should use.
+func (s *Store) reader() *sqlite.DB {
+	if s.read != nil {
+		return s.read
+	}
+	return s.db
 }
 
 func ensureDir(dir string) error {
@@ -160,7 +218,14 @@ func ensureDir(dir string) error {
 }
 
 // Close closes the database.
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	var err error
+	if s.read != nil {
+		err = s.read.Close()
+		s.read = nil
+	}
+	return errors.Join(err, s.db.Close())
+}
 
 // Path is the database file's path.
 func (s *Store) Path() string { return s.path }
@@ -332,7 +397,7 @@ type Source struct {
 
 // Sources returns all sources.
 func (s *Store) Sources(ctx context.Context) ([]Source, error) {
-	rows, err := s.db.Query(ctx, `SELECT id,kind,user,label,base_url,url,enabled,last_scrape,last_error,last_found,pages FROM sources ORDER BY rowid`)
+	rows, err := s.reader().Query(ctx, `SELECT id,kind,user,label,base_url,url,enabled,last_scrape,last_error,last_found,pages FROM sources ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -496,8 +561,8 @@ func (s *Store) list(ctx context.Context, f Filter, useFTS bool) ([]Torrent, boo
 		} else {
 			words := strings.Fields(strings.ToLower(query))
 			for _, word := range words {
-				where = append(where, `search LIKE ?`)
-				args = append(args, "%"+word+"%")
+				where = append(where, `instr(search, ?) > 0`)
+				args = append(args, word)
 			}
 			if len(words) == 0 {
 				where = append(where, `0`)
@@ -569,7 +634,7 @@ func (s *Store) list(ctx context.Context, f Filter, useFTS bool) ([]Torrent, boo
 	// skip a row when many releases share a date, score or seeder count.
 	q += ` ORDER BY ` + order + `, info_hash LIMIT ? OFFSET ?`
 	args = append(args, limit, f.Offset)
-	rows, err := s.db.Query(ctx, q, args...)
+	rows, err := s.reader().Query(ctx, q, args...)
 	if err != nil {
 		return nil, false, err
 	}
@@ -602,7 +667,7 @@ func torrentOf(v []any) Torrent {
 
 // Get returns a torrent by its info hash.
 func (s *Store) Get(ctx context.Context, infoHash string) (Torrent, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+torrentColumns+` FROM torrents WHERE info_hash=?`, infoHash)
+	rows, err := s.reader().Query(ctx, `SELECT `+torrentColumns+` FROM torrents WHERE info_hash=?`, infoHash)
 	if err != nil {
 		return Torrent{}, err
 	}
@@ -663,7 +728,7 @@ func (s *Store) SetMeta(ctx context.Context, infoHash string, total int64, files
 
 // Files returns the files of a torrent.
 func (s *Store) Files(ctx context.Context, infoHash string) ([]File, error) {
-	rows, err := s.db.Query(ctx, `SELECT info_hash,idx,path,size,selected FROM files WHERE info_hash=? ORDER BY size DESC`, infoHash)
+	rows, err := s.reader().Query(ctx, `SELECT info_hash,idx,path,size,selected FROM files WHERE info_hash=? ORDER BY size DESC`, infoHash)
 	if err != nil {
 		return nil, err
 	}
@@ -676,7 +741,7 @@ func (s *Store) Files(ctx context.Context, infoHash string) ([]File, error) {
 
 // Downloads returns the torrents that are or were downloaded.
 func (s *Store) Downloads(ctx context.Context) ([]Download, error) {
-	rows, err := s.db.Query(ctx, `SELECT info_hash,name,magnet,download_dir,download_state,
+	rows, err := s.reader().Query(ctx, `SELECT info_hash,name,magnet,download_dir,download_state,
 		CASE WHEN first_seen>0 THEN first_seen ELSE 0 END,completed_at,size,download_error
 		FROM torrents WHERE download_state!='' ORDER BY
 		CASE download_state WHEN 'downloading' THEN 0 WHEN 'queued' THEN 1 WHEN 'paused' THEN 2 WHEN 'error' THEN 3 ELSE 4 END,
@@ -697,7 +762,7 @@ func (s *Store) Downloads(ctx context.Context) ([]Download, error) {
 // Stats returns the dashboard's numbers.
 func (s *Store) Stats(ctx context.Context) (Stats, error) {
 	var st Stats
-	rows, err := s.db.Query(ctx, `SELECT
+	rows, err := s.reader().Query(ctx, `SELECT
 		COUNT(*),
 		COALESCE(SUM(CASE WHEN kind='show' THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(CASE WHEN kind='movie' THEN 1 ELSE 0 END),0),
@@ -719,7 +784,7 @@ func (s *Store) Stats(ctx context.Context) (Stats, error) {
 		st.Downloads = int(i64(v[5]))
 		st.Completed = int(i64(v[6]))
 	}
-	rows, err = s.db.Query(ctx, `SELECT COALESCE(MAX(last_scrape),0),COALESCE(SUM(last_found),0) FROM sources`)
+	rows, err = s.reader().Query(ctx, `SELECT COALESCE(MAX(last_scrape),0),COALESCE(SUM(last_found),0) FROM sources`)
 	if err != nil {
 		return st, err
 	}
@@ -735,7 +800,7 @@ func (s *Store) ContinueWatching(ctx context.Context, limit int) ([]Torrent, err
 	if limit <= 0 {
 		limit = 12
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+torrentColumns+` FROM torrents
+	rows, err := s.reader().Query(ctx, `SELECT `+torrentColumns+` FROM torrents
 		WHERE last_played>0 AND hidden=0 ORDER BY last_played DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
@@ -760,7 +825,7 @@ func (s *Store) CountNew(ctx context.Context, since time.Time) (int, error) {
 		q += ` AND first_seen>?`
 		args = append(args, since.Unix())
 	}
-	rows, err := s.db.Query(ctx, q, args...)
+	rows, err := s.reader().Query(ctx, q, args...)
 	if err != nil {
 		return 0, err
 	}
@@ -780,7 +845,7 @@ func (s *Store) NewSince(ctx context.Context, since time.Time, limit int) ([]Tor
 
 // GetSetting reads a setting, or def when it is not set.
 func (s *Store) GetSetting(ctx context.Context, key, def string) string {
-	rows, err := s.db.Query(ctx, `SELECT value FROM settings WHERE key=?`, key)
+	rows, err := s.reader().Query(ctx, `SELECT value FROM settings WHERE key=?`, key)
 	if err != nil || len(rows.Values) == 0 {
 		return def
 	}
@@ -891,7 +956,7 @@ func (s *Store) DeleteDownload(ctx context.Context, infoHash string) error {
 
 // SourceCounts returns the number of library torrents from each source.
 func (s *Store) SourceCounts(ctx context.Context) (map[string]int, error) {
-	rows, err := s.db.Query(ctx, `SELECT source_id, COUNT(*) FROM torrents WHERE hidden=0 GROUP BY source_id`)
+	rows, err := s.reader().Query(ctx, `SELECT source_id, COUNT(*) FROM torrents WHERE hidden=0 GROUP BY source_id`)
 	if err != nil {
 		return nil, err
 	}

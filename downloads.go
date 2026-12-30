@@ -33,12 +33,12 @@ func (a *app) downloadsPage(p palette) {
 	}
 	ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 		ui.ScrollView().Style(style.Grow(1)).Children(func() {
-			ui.Column().Style(style.Padding(22, 26, 30, 26), style.Gap(14)).Children(func() {
+			ui.Column().Style(style.Padding(20, 22, 28, 22), style.Gap(14)).Children(func() {
 				ui.Row().Style(style.Gap(10)).Children(func() {
 					statCard(p, "Active", count(active), "downloading or paused", p.accent)
 					statCard(p, "Down speed", bytes(int64(down))+"/s", "from all torrents", p.accent3)
 					statCard(p, "Up speed", bytes(int64(up))+"/s", "shared with peers", p.success)
-					statCard(p, "Completed", count(done), "kept in the library", style.Hex("#a78bfa"))
+					statCard(p, "Completed", count(done), "kept in the library", p.violet)
 				})
 				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					tab := ui.NewSignal(a.downloadTab)
@@ -98,11 +98,11 @@ func (a *app) downloadCard(p palette, d store.Download) {
 		progress = 1
 	}
 	selected := a.selectedDownload == d.InfoHash
-	cardAttrs := []style.Attr{style.Height(72), style.Radius(12), style.BorderWidth(1), style.Cursor(style.CursorPointer)}
+	cardAttrs := []style.Attr{style.Height(68), style.Radius(10), style.BorderWidth(1), style.Cursor(style.CursorPointer)}
 	if selected {
-		cardAttrs = append(cardAttrs, style.Background(p.selection), style.BorderColor(p.accent.Alpha(0.5)))
+		cardAttrs = append(cardAttrs, style.Background(p.selection), style.BorderColor(p.accent.Alpha(0.45)))
 	} else {
-		cardAttrs = append(cardAttrs, style.Background(p.surface), style.BorderColor(p.border), style.Hover(style.Background(p.surface2)))
+		cardAttrs = append(cardAttrs, style.Background(p.surface), style.BorderColor(p.border), style.Hover(style.Background(p.raised)))
 	}
 	card := ui.ButtonBase().Key("dl-card-" + d.InfoHash).Style(cardAttrs...).Label(d.Name)
 	col := p.faint
@@ -120,10 +120,10 @@ func (a *app) downloadCard(p palette, d store.Download) {
 	card.OnClick(func() { a.selectedDownload = d.InfoHash })
 	card.Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, 14), style.Gap(12), style.Align(style.Center)).Children(func() {
-			ui.Box().Style(style.Width(4), style.Height(36), style.Radius(2), style.Background(col), style.NoShrink(true))
+			ui.Box().Style(style.Width(3), style.Height(30), style.Radius(2), style.Background(col), style.NoShrink(true))
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(5)).Children(func() {
 				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					ui.Text(d.Name).Style(style.FontSize(12.5), style.FontWeight(style.Bold), style.TextColor(p.text), style.Grow(1), style.SingleLine(true), style.MinWidth(0))
+					ui.Text(d.Name).Style(style.FontSize(12.5), style.FontWeight(style.Medium), style.TextColor(p.text), style.Grow(1), style.SingleLine(true), style.MinWidth(0))
 					pill(state, col, col.Alpha(0.14))
 				})
 				ui.ProgressBar(progress).Style(style.Height(4), style.TextColor(col), style.Background(p.surface2))
@@ -193,9 +193,9 @@ func (a *app) downloadDetail(p palette) {
 	a.downloadStatuses[d.InfoHash] = st
 	tor, _ := a.store.Get(context.Background(), d.InfoHash)
 	ui.Column().Style(style.Width(390), style.NoShrink(true), style.Gap(10)).Children(func() {
-		card := ui.Column().Style(style.Padding(16, 16), style.Radius(14), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(10))
+		card := ui.Column().Style(style.Padding(14, 14), style.Radius(10), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(10))
 		card.Children(func() {
-			ui.Text(d.Name).Style(style.FontSize(14), style.FontWeight(style.Bold), style.TextColor(p.text))
+			ui.Text(d.Name).Style(style.FontSize(13.5), style.FontWeight(style.Semibold), style.TextColor(p.text))
 			ui.Text(truncate(d.Dir, 52)).Style(style.FontSize(10), style.TextColor(p.faint))
 			ui.ProgressBar(st.Progress).Style(style.Height(5), style.TextColor(p.accent), style.Background(p.surface2))
 			ui.Row().Style(style.Gap(16), style.Wrap(true)).Children(func() {
@@ -238,9 +238,9 @@ func (a *app) downloadDetail(p palette) {
 		})
 
 		if len(st.Files) > 0 {
-			card := ui.Column().Style(style.Padding(14, 16), style.Radius(14), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(8))
+			card := ui.Column().Style(style.Padding(13, 14), style.Radius(10), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(8))
 			card.Children(func() {
-				ui.Text("FILES").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1.2), style.TextColor(p.faint))
+				ui.Text("Files").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(p.muted))
 				for i, f := range st.Files {
 					if i >= 8 {
 						ui.Textf("+ %d more files", len(st.Files)-8).Style(style.FontSize(10), style.TextColor(p.faint))
@@ -266,10 +266,10 @@ func (a *app) downloadDetail(p palette) {
 		}
 
 		peers := a.downloadPeers[d.InfoHash]
-		peersCard := ui.Column().Style(style.Padding(14, 16), style.Radius(14), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(8))
+		peersCard := ui.Column().Style(style.Padding(13, 14), style.Radius(10), style.Background(p.surface), style.BorderWidth(1), style.BorderColor(p.border), style.Gap(8))
 		peersCard.Children(func() {
 			ui.Row().Children(func() {
-				ui.Text("PEERS").Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.LetterSpacing(1.2), style.TextColor(p.faint), style.Grow(1))
+				ui.Text("Peers").Style(style.FontSize(11), style.FontWeight(style.Medium), style.TextColor(p.muted), style.Grow(1))
 				ui.Textf("%d connected", len(peers)).Style(style.FontSize(10), style.TextColor(p.faint))
 			})
 			if len(peers) == 0 {
@@ -294,8 +294,8 @@ func (a *app) downloadDetail(p palette) {
 
 func miniStat(p palette, label, value string) {
 	ui.Column().Style(style.Gap(1), style.Width(76)).Children(func() {
-		ui.Text(label).Style(style.FontSize(9), style.TextColor(p.faint), style.SingleLine(true))
-		ui.Text(value).Style(style.FontSize(11.5), style.FontWeight(style.Bold), style.TextColor(p.text), style.SingleLine(true))
+		ui.Text(label).Style(style.FontSize(10), style.TextColor(p.muted), style.SingleLine(true))
+		ui.Text(value).Style(style.FontSize(11.5), style.FontWeight(style.Medium), style.TextColor(p.text), style.SingleLine(true))
 	})
 }
 

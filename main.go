@@ -72,6 +72,7 @@ type app struct {
 	selectedIndex    int
 	selectedHash     string
 	torrents         []store.Torrent
+	pageScroll       map[string]*ui.ScrollState
 	continueWatching []store.Torrent
 	stats            store.Stats
 	sources          []store.Source
@@ -87,15 +88,17 @@ type app struct {
 	selectedDownload string
 
 	// scraping
-	scraping      bool
-	scrapeCancel  context.CancelFunc
-	scrapeStatus  string
-	scrapeSource  string
-	scrapePage    int
-	scrapePagesAt int
-	scrapeNew     int
-	scrapeErrors  int
-	nextScrapeAt  time.Time // when the scheduled scrape is due
+	scraping       bool
+	scrapeStopping bool
+	scrapeGen      int
+	scrapeCancel   context.CancelFunc
+	scrapeStatus   string
+	scrapeSource   string
+	scrapePage     int
+	scrapePagesAt  int
+	scrapeNew      int
+	scrapeErrors   int
+	nextScrapeAt   time.Time // when the scheduled scrape is due
 
 	// discover searches the site itself, beyond the uploaders the app follows
 	discoverQuery    string
@@ -237,6 +240,7 @@ func newApp() *app {
 		discoverSort:     scraper.SearchSortSeeders,
 		discoverPageNum:  1,
 		listPageSize:     300,
+		pageScroll:       map[string]*ui.ScrollState{},
 		downloadStatuses: map[string]torrents.Status{},
 		downloadPeers:    map[string][]torrents.Peer{},
 	}
@@ -372,7 +376,7 @@ func (a *app) loadSettings() {
 		defDownloads = a.dataDir
 	}
 	a.appearance = a.store.GetSetting(ctx, "appearance", "dark")
-	a.accentTheme = accentPresetFor(a.store.GetSetting(ctx, "accent", "pink")).id
+	a.accentTheme = accentPresetFor(a.store.GetSetting(ctx, "accent", "roam")).id
 	a.downloadDir = a.store.GetSetting(ctx, "download_dir", filepath.Join(defDownloads, "Torre"))
 	a.ffmpeg = a.store.GetSetting(ctx, "ffmpeg", "")
 	a.playbackMode = stream.Mode(a.store.GetSetting(ctx, "playback_mode", string(stream.Remux)))
@@ -457,7 +461,7 @@ func (a *app) setMenu() {
 		{Role: mygo.RoleWindowMenu},
 		{Label: "Help", Submenu: []*mygo.MenuItem{
 			{Label: "Keyboard Shortcuts", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.shortcutsOpen = true }) }},
-			{Label: "Torre on GitHub", Click: openURL("https://github.com/torre-app/torre")},
+			{Label: "Torre on GitHub", Click: openURL("https://github.com/sndgth/torre")},
 			{Label: "The Pirate Bay", Click: openURL(scraper.DefaultBaseURL)},
 			mygo.Separator(),
 			{Label: "About Torre", Click: func(*mygo.MenuItem, *mygo.Window) { a.onUI(func() { a.aboutOpen = true }) }},
@@ -493,6 +497,8 @@ func (a *app) goTo(page string) {
 		a.playerReturn = page
 	}
 	if a.page != page {
+		// The page left starts at its top when shown again.
+		delete(a.pageScroll, a.page)
 		a.page = page
 	}
 	if page != "player" {
