@@ -74,7 +74,7 @@ jobs:
             platform: linux/arm64
             artifact: torre-linux-arm64
             output: linux-arm64
-          - os: macos-latest
+          - os: macos-15-intel
             platform: darwin/universal
             artifact: torre-darwin-universal
             output: darwin-universal
